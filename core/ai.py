@@ -186,7 +186,10 @@ class DemoService:
     # -- rewrite: canned for the sample, template otherwise
     def rewrite(self, listing, diagnosis, extras, tone, instruction="") -> Rewrite:
         amenities = listing.amenities + [e for e in extras if e not in listing.amenities]
-        if listing.title in ("Cozy 3BR Newport Home Near Town",) and tone in SAMPLE_REWRITES:
+        all_sample_extras = {e for v in SAMPLE_PHOTO_FINDINGS.values() for e in v}
+        if (listing.title in ("Cozy 3BR Newport Home Near Town",) and tone in SAMPLE_REWRITES
+                and all_sample_extras <= set(extras)):
+            # Canned text mentions every sample extra, so only use it when all are confirmed.
             title, desc = SAMPLE_REWRITES[tone]
         else:
             town = listing.location.split(",")[0] or "Your"

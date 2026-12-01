@@ -30,13 +30,13 @@ Open question for the team: Milestone I showed Guest as an actor. In the current
 Handled in the app today (checked in the code):
 
 - **Choosing a voice.** Three tones (warm and casual, polished and upscale, short and punchy), because hosts want the listing to sound like them.
-- **Extras the host forgot.** The photo scan lists features visible in photos but missing from the text, and Maria confirms each one with a checkbox before the rewrite uses it, so nothing unverified ends up in her listing.
+- **Extras the host forgot.** The photo scan lists features visible in photos but missing from the text. Each one appears as a ticked checkbox, and Maria unticks anything that is not really there; the rewrite only uses the extras left ticked (covered by a test).
 - **Questions the listing cannot answer.** Guest replies come only from her facts. Anything else gets a holding reply and is flagged for Maria, and the prompt forbids guessing about safety, access codes or prices.
 - **Follow-up edits.** Maria can ask for a specific change and refine the draft (live mode only; demo mode explains that this needs a Gemini key).
 - **Incomplete input.** The paste form requires at least a title and a description.
 - **AI failures.** Network, quota or bad-key errors show a plain message and suggest demo mode instead of crashing.
 - **No key or no Wi-Fi.** Demo mode runs the full sample flow offline, clearly labelled in the sidebar.
-- **Pasted text with odd characters.** Listing text and AI output are escaped before display, so a title containing `<` or stray markup cannot break the page.
+- **Pasted text with odd characters.** Listing text and AI output are escaped before display, so a title containing `<` or stray markup cannot break the page (covered by a test).
 
 Not handled yet (only list in the PDF as planned if the team agrees):
 

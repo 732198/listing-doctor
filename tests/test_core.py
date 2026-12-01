@@ -58,3 +58,21 @@ def test_listing_from_form_and_rewrite_helpers():
     new = r.to_listing(sample)
     assert new.title == r.title and new.house_facts == sample.house_facts and new.photos == sample.photos
     assert r.as_download_text().startswith(r.title) and "Amenities:" in r.as_download_text()
+
+
+def test_unticked_extra_stays_out_of_rewrite():
+    L = load_sample()
+    d = svc.diagnose(L)
+    kept = [e for e in d.photo_extras if e != "Two bikes"]
+    for tone in TONES:
+        r = svc.rewrite(L, d, kept, tone)
+        assert "bike" not in r.description.lower()
+        assert "Two bikes" not in r.amenities
+
+
+def test_pasted_html_is_shown_as_text():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.session_state["listing"] = Listing.from_form("<b>Bold</b> stay", "A description.", "Newport, RI")
+    at.run()
+    shown = " ".join(m.value for m in at.markdown)
+    assert "&lt;b&gt;Bold&lt;/b&gt;" in shown and "<b>Bold</b>" not in shown
