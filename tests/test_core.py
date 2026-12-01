@@ -47,3 +47,14 @@ def test_app_full_flow_in_demo_mode():
     [b for b in at.button if b.label == "Write new draft"][0].click().run()
     assert at.session_state.new_diagnosis.overall > 9
     assert not at.exception
+
+
+def test_listing_from_form_and_rewrite_helpers():
+    L = Listing.from_form(" Title ", "Desc", "Newport, RI", "Wifi, , Kitchen ", "Parking in driveway.")
+    assert L.title == "Title" and L.amenities == ["Wifi", "Kitchen"] and L.photos == []
+    sample = load_sample()
+    d = svc.diagnose(sample)
+    r = svc.rewrite(sample, d, d.photo_extras, TONES[0])
+    new = r.to_listing(sample)
+    assert new.title == r.title and new.house_facts == sample.house_facts and new.photos == sample.photos
+    assert r.as_download_text().startswith(r.title) and "Amenities:" in r.as_download_text()

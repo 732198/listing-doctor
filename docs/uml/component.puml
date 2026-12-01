@@ -1,0 +1,22 @@
+@startuml component
+skinparam componentStyle uml2
+package "Listing Doctor (Python)" {
+  [Streamlit UI\n(app.py)] as UI
+  package "App Core (core/)" {
+    [Listing models\n(models.py)] as Models
+    [Prompts and rubric\n(prompts.py)] as Prompts
+    interface "AI service" as IAI
+    [Listing Analyzer and Guest Reply Agent\nGeminiService (ai.py)] as Gemini
+    [DemoService\n(offline fallback, ai.py)] as Demo
+  }
+  artifact "sample_listing.json\nand photos (data/)" as Data
+}
+component "Gemini API\n(gemini-2.5-flash, text + vision)" as GAPI <<external>>
+UI ..> IAI : <<use>> diagnose, rewrite, answer
+IAI -- Gemini
+IAI -- Demo
+UI ..> Models : <<use>>
+Gemini ..> Prompts : <<use>>
+Models ..> Data : loads
+Gemini --> GAPI : HTTPS
+@enduml

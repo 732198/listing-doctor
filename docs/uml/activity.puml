@@ -1,0 +1,14 @@
+@startuml activity
+start
+:Load listing (sample, or paste text and photos);
+:Diagnose: score listing and scan photos;
+:Confirm extras seen in photos;
+:Choose tone;
+:Generate rewrite;
+repeat
+  :Review draft and new score;
+  backward :Enter change request and refine draft;
+repeat while () is ([needs change]) not ([approved])
+:Download listing (.txt);
+stop
+@enduml

@@ -1,0 +1,31 @@
+@startuml use-case
+left to right direction
+skinparam packageStyle rectangle
+actor Host
+actor "Gemini AI service" as Gemini <<system>>
+rectangle "Listing Doctor" {
+  usecase "Load listing" as UC1
+  usecase "Diagnose listing" as UC2
+  usecase "Scan photos for unlisted extras" as UC2a
+  usecase "Rewrite listing" as UC3
+  usecase "Refine draft" as UC3a
+  usecase "Download listing" as UC4
+  usecase "Draft guest reply" as UC5
+  usecase "Flag question for host" as UC5a
+}
+Host -- UC1
+Host -- UC2
+Host -- UC3
+Host -- UC4
+Host -- UC5
+UC2 ..> UC2a : <<include>>
+UC3a ..> UC3 : <<extend>>
+UC5a ..> UC5 : <<extend>>
+UC2 -- Gemini
+UC3 -- Gemini
+UC5 -- Gemini
+note bottom of UC5
+  The host pastes the guest's message.
+  Guests do not use the app directly.
+end note
+@enduml

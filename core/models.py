@@ -34,6 +34,16 @@ class Listing:
     def word_count(self) -> int:
         return len(self.description.split())
 
+    @classmethod
+    def from_form(cls, title, description, location="", amenities_csv="", house_facts="", photos=None):
+        """Build a listing from the paste form; amenities arrive comma separated."""
+        return cls(
+            title=title.strip(), description=description.strip(), location=location.strip(),
+            house_facts=house_facts.strip(),
+            amenities=[a.strip() for a in amenities_csv.split(",") if a.strip()],
+            photos=list(photos or []),
+        )
+
     def as_text(self) -> str:
         """Plain-text view of the listing that goes into prompts."""
         return (
@@ -82,6 +92,14 @@ class Rewrite(BaseModel):
     description: str
     amenities: list[str]
     changes: list[str] = Field(description="Short list of what changed and why")
+
+    def to_listing(self, original: "Listing") -> "Listing":
+        """The rewritten listing, keeping the original location, facts and photos."""
+        return Listing(self.title, self.description, self.amenities,
+                       original.location, original.house_facts, original.photos)
+
+    def as_download_text(self) -> str:
+        return f"{self.title}\n\n{self.description}\n\nAmenities: {', '.join(self.amenities)}"
 
 
 class GuestReply(BaseModel):

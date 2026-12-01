@@ -5,6 +5,7 @@ Set GEMINI_API_KEY (env var or .streamlit/secrets.toml) for live AI.
 Without a key the app runs in demo mode.
 """
 import os
+from html import escape as esc
 
 import streamlit as st
 
@@ -112,10 +113,9 @@ with tab_listing:
                     if not title or not desc:
                         st.warning("Add at least a title and a description.")
                     else:
-                        ss.listing = Listing(
-                            title=title, description=desc, location=location, house_facts=facts,
-                            amenities=[a.strip() for a in amen.split(",") if a.strip()],
-                            photos=[Photo(f.name, f.getvalue(), f.type or "image/jpeg") for f in files or []],
+                        ss.listing = Listing.from_form(
+                            title, desc, location, amen, facts,
+                            [Photo(f.name, f.getvalue(), f.type or "image/jpeg") for f in files or []],
                         )
                         reset_results()
                         st.rerun()
@@ -127,8 +127,8 @@ with tab_listing:
         else:
             st.markdown(
                 f'<div class="ld-card"><div class="ld-label">Loaded</div>'
-                f'<div class="ld-after">{L.title}</div>'
-                f'<div>{L.location}</div>'
+                f'<div class="ld-after">{esc(L.title)}</div>'
+                f'<div>{esc(L.location)}</div>'
                 f'<div style="margin-top:8px;color:#5A6170">{len(L.photos)} photos · {len(L.amenities)} amenities · '
                 f'{L.word_count}-word description</div></div>',
                 unsafe_allow_html=True,
@@ -157,7 +157,7 @@ with tab_diag:
                 st.markdown(
                     f'<div class="ld-card"><div class="ld-label">Listing score / 10</div>'
                     f'<div class="ld-score">{D.overall}</div>'
-                    f'<div style="margin-top:6px">{L.title}</div></div>',
+                    f'<div style="margin-top:6px">{esc(L.title)}</div></div>',
                     unsafe_allow_html=True,
                 )
                 m1, m2, m3 = st.columns(3)
@@ -167,7 +167,7 @@ with tab_diag:
             with c2:
                 st.markdown("**What we found**")
                 for issue in D.issues:
-                    st.markdown(f'<div class="ld-issue">⚠️ {issue}</div>', unsafe_allow_html=True)
+                    st.markdown(f'<div class="ld-issue">⚠️ {esc(issue)}</div>', unsafe_allow_html=True)
                 if D.photo_extras:
                     st.markdown("**Seen in your photos but not listed.** Confirm what's really there:")
                     ss.extras = [e for e in D.photo_extras if st.checkbox(e, value=e in ss.extras, key=f"x_{e}")]
@@ -189,19 +189,18 @@ with tab_rewrite:
         R = ss.rewrite
         if R:
             if ss.new_diagnosis is None:
-                new_listing = Listing(R.title, R.description, R.amenities, L.location, L.house_facts, L.photos)
-                ss.new_diagnosis = run(service.diagnose, new_listing)
+                ss.new_diagnosis = run(service.diagnose, R.to_listing(L))
             c1, c2 = st.columns([2, 1], gap="large")
             with c1:
                 st.markdown(
                     f'<div class="ld-card"><div class="ld-label">Title · before and after</div>'
-                    f'<div class="ld-before">{L.title}</div><div class="ld-after">{R.title}</div></div>',
+                    f'<div class="ld-before">{esc(L.title)}</div><div class="ld-after">{esc(R.title)}</div></div>',
                     unsafe_allow_html=True,
                 )
                 st.markdown("**New description**")
-                st.markdown(f'<div class="ld-card">{R.description.replace(chr(10), "<br>")}</div>',
+                st.markdown(f'<div class="ld-card">{esc(R.description).replace(chr(10), "<br>")}</div>',
                             unsafe_allow_html=True)
-                st.markdown("**Amenities** " + "".join(f'<span class="ld-pill">{a}</span>' for a in R.amenities),
+                st.markdown("**Amenities** " + "".join(f'<span class="ld-pill">{esc(a)}</span>' for a in R.amenities),
                             unsafe_allow_html=True)
             with c2:
                 if ss.new_diagnosis:
@@ -224,8 +223,7 @@ with tab_rewrite:
                     ss.rewrite = run(service.rewrite, L, D, ss.extras, tone, fix) or R
                     ss.new_diagnosis = None
                     st.rerun()
-            text = f"{R.title}\n\n{R.description}\n\nAmenities: {', '.join(R.amenities)}"
-            b2.download_button("Download listing (.txt)", text, file_name="listing.txt")
+            b2.download_button("Download listing (.txt)", R.as_download_text(), file_name="listing.txt")
             st.caption("Copy into Airbnb's listing editor. Direct publishing is out of scope for the MVP.")
 
 # ---------------------------------------------------------------- 4. guest replies

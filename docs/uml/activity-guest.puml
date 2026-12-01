@@ -1,0 +1,13 @@
+@startuml activity-guest
+start
+:Host enters guest question;
+:Match question against listing and house facts;
+if () then ([answer in facts])
+  :Draft reply from facts;
+else ([else])
+  :Draft holding reply;
+  :Flag question for host;
+endif
+:Show reply to host;
+stop
+@enduml
