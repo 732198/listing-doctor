@@ -286,3 +286,40 @@ def test_photo_storyboard():
     bad = PhotoReview(cover=1, order=[1, 1, 7], photos=[PhotoNote(index=0, score=5, caption="x")])
     L2 = Listing("t", "d", [], photos=[Photo(f"p{i}", b"") for i in range(3)])
     assert sorted(story_order(L2, bad)) == [0, 1, 2] and story_order(L2, bad)[0] == 1
+
+
+def test_trust_guardrail_claims():
+    from core.models import GuestReply, Rewrite
+    from core.trust import CONFIRM, SUPPORTED, UNSUPPORTED, apply_safer, check_rewrite, guard_reply
+    L = load_sample()
+    d = svc.diagnose(L)
+    r = Rewrite(title="Luxury 3BR · 5 Min Walk to Beach",
+                description="Easton's Beach is a 5-minute walk. Fast Wi-Fi and free parking. Quiet street.",
+                amenities=L.amenities + ["Outdoor shower", "Hot tub"], changes=[])
+    by = {c.claim.lower(): c for c in check_rewrite(r, L, extras=["Outdoor shower"], complaints=["Wifi was slow"])}
+    assert by["5-minute walk"].status == CONFIRM          # in the facts, but a distance needs the host's OK
+    assert by["luxury"].status == UNSUPPORTED and by["quiet"].status == UNSUPPORTED
+    assert by["fast wi-fi"].status == UNSUPPORTED and "review" in by["fast wi-fi"].evidence.lower()
+    assert by["free parking"].status == SUPPORTED
+    assert by["hot tub"].status == UNSUPPORTED and "outdoor shower" not in by
+    confirmed = check_rewrite(r, L, confirmed={"distance:5 min"}, extras=["Outdoor shower"])
+    assert all(c.status == SUPPORTED for c in confirmed if c.kind == "distance")
+    safe = apply_safer(r, check_rewrite(r, L, extras=["Outdoor shower"]))
+    assert "5-minute" not in safe.description and "Hot tub" not in safe.amenities and "Luxury" not in safe.title
+    bad, flags = guard_reply(L, GuestReply(reply="The beach is a 2-minute walk.", answered_from_listing=True))
+    assert flags and bad.answered_from_listing is False
+    ok, flags = guard_reply(L, svc.answer(L, "How far is the beach?"))
+    assert not flags and ok.answered_from_listing
+
+
+def test_trust_check_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
+    [b for b in at.button if b.label == "Write new draft"][0].click().run()
+    box = [c for c in at.checkbox if c.label.startswith("I confirm")][0]
+    box.check().run()
+    assert "distance:5 min" in at.session_state.confirmed_claims
+    assert any(c.label.startswith("I confirm") for c in at.checkbox)  # stays visible after confirming
+    assert not at.exception

@@ -14,6 +14,7 @@ from core.models import Listing, Photo, load_sample
 from core.store import get_store
 from core.market import load_sample_competitors, parse_competitor, with_market_gaps
 from core.photos import missing_shots, order_strips, retakes, shot_list_text, story_order
+from core.trust import CONFIRM, SUPPORTED, apply_safer, check_rewrite, guard_reply
 from core.reviews import load_sample_reviews, split_reviews, with_review_praise
 from core.report import build_report, compare_tones, score_changes, word_diff
 
@@ -42,7 +43,7 @@ st.markdown(
 ss = st.session_state
 for key, default in {
     "listing": None, "diagnosis": None, "extras": [], "rewrite": None,
-    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None, "insights": None,
+    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None, "insights": None, "confirmed_claims": set(), "reply_flags": {},
 }.items():
     ss.setdefault(key, default)
 
@@ -50,6 +51,7 @@ for key, default in {
 def reset_results():
     ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = ss.market = ss.insights = None
     ss.extras, ss.chat, ss.taught = [], [], set()
+    ss.confirmed_claims, ss.reply_flags = set(), {}
 
 
 def secret(name: str) -> str:
@@ -424,6 +426,29 @@ with tab_rewrite:
                 st.markdown("**What changed**")
                 for c in R.changes:
                     st.markdown(f"- {c}")
+            st.divider()
+            st.subheader("Trust check")
+            st.caption("The AI isn't allowed to make your listing sound better by making things up. "
+                       "Every claim is checked against your house facts, confirmed photos and guest reviews.")
+            complaints = [t.quote for t in ss.insights.complaints] if ss.insights else []
+            ss.confirmed_claims = {k[len("confirm_"):] for k in ss if str(k).startswith("confirm_") and ss[k]}
+            checks = check_rewrite(R, L, ss.confirmed_claims, ss.extras, complaints)
+            icon = {SUPPORTED: "✅", CONFIRM: "🟡", "Unsupported": "⛔"}
+            seen_keys = set()
+            for c in checks:
+                st.markdown(f"{icon[c.status]} **{esc(c.claim)}** · {c.status}<br>"
+                            f"<span style='color:#5A6170'>Evidence: {esc(c.evidence)}</span>"
+                            + ("" if c.status == SUPPORTED else f"<br>Safer: <i>{esc(c.safer)}</i>"),
+                            unsafe_allow_html=True)
+                if (c.status == CONFIRM or c.key in ss.confirmed_claims) and c.key not in seen_keys:
+                    seen_keys.add(c.key)
+                    st.checkbox(f"I confirm \"{c.claim}\" is accurate", key=f"confirm_{c.key}")
+            if not checks:
+                st.markdown("No risky claims found.")
+            open_claims = [c for c in checks if c.status != SUPPORTED]
+            if open_claims and st.button(f"Apply safer wording to {len(open_claims)} claim(s)"):
+                ss.rewrite, ss.new_diagnosis = apply_safer(R, checks), None
+                st.rerun()
             nd = ss.new_diagnosis
             if nd:
                 st.divider()
@@ -487,6 +512,9 @@ with tab_guest:
             with st.spinner("Drafting a reply..."):
                 r = ai(lambda s: s.answer(L, asked))
             if r:
+                r, flags = guard_reply(L, r)
+                if flags:
+                    ss.reply_flags[len(ss.chat)] = flags
                 ss.chat.append((asked, r))
         for i in reversed(range(len(ss.chat))):
             q, r = ss.chat[i]
@@ -499,6 +527,9 @@ with tab_guest:
                 if i in ss.taught:
                     st.caption("You answered this. It's now in your house facts.")
                     continue
+                for c in ss.reply_flags.get(i, []):
+                    st.caption(f"Trust check: the draft promised \"{c.claim}\", which your facts don't back up, "
+                               "so a holding reply was used instead.")
                 st.caption("Not in your listing facts. Flagged for you to answer.")
                 with st.form(f"teach_{i}"):
                     ans = st.text_input("Your answer (added to your house facts for next time)",
