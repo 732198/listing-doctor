@@ -12,10 +12,11 @@ import streamlit as st
 from core.ai import TONES, get_service, with_fallback
 from core.models import Listing, Photo, load_sample
 from core.store import get_store
-from core.market import load_sample_competitors, parse_competitor, with_market_gaps
+from core.market import load_sample_competitors, parse_competitor
 from core.photos import missing_shots, order_strips, retakes, shot_list_text, story_order
 from core.trust import CONFIRM, SUPPORTED, apply_safer, check_rewrite, guard_reply
-from core.reviews import load_sample_reviews, split_reviews, with_review_praise
+from core.fixfirst import build_cards, with_fixes
+from core.reviews import load_sample_reviews, split_reviews
 from core.report import build_report, compare_tones, score_changes, word_diff
 
 st.set_page_config(page_title="Listing Doctor", page_icon="🩺", layout="wide")
@@ -126,6 +127,19 @@ def ai(task):
         why = "the free daily Gemini quota is used up" if "429" in msg or "RESOURCE_EXHAUSTED" in msg else "Gemini didn't respond"
         st.warning(f"Live AI unavailable ({why}). Showing a demo-mode result instead; it uses rules, not Gemini.")
     return result
+
+
+def fix_cards():
+    """Fix-First cards from everything the host has run so far (rules only, no AI call)."""
+    return build_cards(ss.listing, ss.diagnosis, ss.extras, ss.photo_review, ss.market, ss.insights)
+
+
+def chosen_fixes(cards):
+    """Cards the host ticked; the top 3 start ticked."""
+    return [c for k, c in enumerate(cards) if ss.get(f"fix_{c.key}", k < 3)]
+
+
+IMPACT_STYLE = {"High": "#B5452F", "Medium": "#9A6B1F", "Low": "#5A6170"}
 
 
 def run(fn, *args, **kwargs):
@@ -241,6 +255,25 @@ with tab_diag:
                     ss.extras = [e for e in D.photo_extras if st.checkbox(e, value=e in ss.extras, key=f"x_{e}")]
                 elif L.photos and service.is_demo:
                     st.caption("Photo scan of your own photos needs a Gemini key.")
+            st.divider()
+            st.subheader("Fix first")
+            st.caption("You don't need 40 suggestions. These are ranked by impact, and every one cites its evidence. "
+                       "Impact and effort are estimates. Run steps 3 to 5 to add photo, competitor and review evidence.")
+            cards = fix_cards()
+            for k, c in enumerate(cards):
+                if k == 5:
+                    more = st.expander(f"{len(cards) - 5} more fixes")
+                box = st.container() if k < 5 else more
+                with box:
+                    a, b = st.columns([1, 12])
+                    a.checkbox("Apply", value=k < 3, key=f"fix_{c.key}", label_visibility="collapsed")
+                    b.markdown(
+                        f'<div class="ld-card"><b>{k + 1}. {esc(c.fix)}</b>'
+                        f'<div style="margin-top:4px;color:#5A6170">Evidence ({esc(c.source)}): {esc(c.evidence)}</div>'
+                        f'<div style="margin-top:4px"><span style="color:{IMPACT_STYLE[c.impact]};font-weight:600">'
+                        f'{c.impact} impact</span> · {c.effort} · {esc(c.area)}</div></div>',
+                        unsafe_allow_html=True)
+            st.caption(f"{len(chosen_fixes(cards))} fixes ticked. Ticked fixes go into the rewrite in step 6.")
             st.caption("Next: open **3 · Photo coach**, **4 · Market check** or **5 · Reviews**, or skip to **6 · Rewrite**.")
 
 # ---------------------------------------------------------------- 3. photo coach
@@ -369,11 +402,11 @@ with tab_rewrite:
         st.info("Run the diagnosis in step 2 first.")
     else:
         tone = st.radio("Tone", TONES, horizontal=True)
-        use_gaps = bool(ss.market and ss.market.gaps) and st.checkbox(
-            "Also fix the market gaps from step 4", value=True)
-        D_rw = with_market_gaps(D, ss.market.gaps) if use_gaps else D
-        if ss.insights and ss.insights.praise and st.checkbox("Also feature what guests praise (step 5)", value=True):
-            D_rw = with_review_praise(D_rw, ss.insights)
+        fixes = chosen_fixes(fix_cards())
+        D_rw = with_fixes(D, fixes)
+        with st.expander(f"Applying {len(fixes)} fixes from your Fix-first list (change them in step 2)"):
+            for c in fixes:
+                st.markdown(f"- {c.fix}")
         a1, a2, _ = st.columns([1, 1, 2])
         if a1.button("Write new draft", type="primary"):
             with st.spinner("Writing a new draft..."):

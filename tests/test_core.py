@@ -212,7 +212,7 @@ def test_market_check_in_app():
     assert at.session_state.market is not None and not at.exception
     assert any("You rank 3 of 3" in m.value for m in at.markdown)
     [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    assert any(c.label.startswith("Also fix the market gaps") for c in at.checkbox)
+    assert any(e.label.startswith("Applying") for e in at.expander)
     [b for b in at.button if b.label == "Write new draft"][0].click().run()
     assert at.session_state.rewrite is not None and not at.exception
 
@@ -237,7 +237,7 @@ def test_reviews_in_app():
     [b for b in at.button if b.label == "Find themes"][0].click().run()
     assert at.session_state.insights is not None and not at.exception
     [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    assert any(c.label.startswith("Also feature what guests praise") for c in at.checkbox)
+    assert any("Guest review" in m.value for m in at.markdown)  # review evidence reaches the Fix-first list
 
 
 class QuotaExhausted:
@@ -323,3 +323,24 @@ def test_trust_check_in_app():
     assert "distance:5 min" in at.session_state.confirmed_claims
     assert any(c.label.startswith("I confirm") for c in at.checkbox)  # stays visible after confirming
     assert not at.exception
+
+
+def test_fix_first_ranking():
+    from core.fixfirst import build_cards, with_fixes
+    from core.market import load_sample_competitors
+    from core.reviews import load_sample_reviews, split_reviews
+    L = load_sample()
+    D = svc.diagnose(L)
+    cards = build_cards(L, D, ["Outdoor shower"], svc.review_photos(L),
+                        svc.compare_market(L, load_sample_competitors()),
+                        svc.mine_reviews(L, split_reviews(load_sample_reviews())))
+    pos = {c.key: k for k, c in enumerate(cards)}
+    find = lambda text: next(k for k, c in enumerate(cards) if text in c.fix)
+    assert cards[0].area == "Title" and cards[0].impact == "High"
+    wifi, bikes, polish = find("Wi-Fi"), find("Confirm whether guests can use the two bikes"), find("vague adjectives")
+    assert wifi < polish and bikes < polish             # repeated complaint, unconfirmed photo extra > wording polish
+    assert find("cover photo") < find("House rules")    # cover before ordinary description cleanup
+    assert all(c.evidence and c.source in {"Listing text", "Photo", "Competitor gap", "Guest review"} for c in cards)
+    assert len(pos) == len(cards)                       # no duplicate cards
+    d = with_fixes(D, cards[:3])
+    assert d.issues[0].startswith(cards[0].fix) and "evidence" in d.issues[0]
