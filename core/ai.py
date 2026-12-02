@@ -15,8 +15,9 @@ import re
 
 from . import prompts
 from .market import competitors_text, keyword_gaps
+from .reviews import keyword_insights
 from .models import (Diagnosis, GuestReply, Listing, MarketReport, MarketRow, PhotoNote,
-                     PhotoReview, Rewrite, Scores)
+                     PhotoReview, ReviewInsights, Rewrite, Scores)
 
 DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 TONES = ["Warm and casual", "Polished and upscale", "Short and punchy"]
@@ -84,6 +85,10 @@ class GeminiService:
                                        facts=listing.house_facts or "none",
                                        competitors=competitors_text(competitors))
         return self._json(prompt, MarketReport)
+
+    def mine_reviews(self, listing: Listing, reviews: list[str]) -> ReviewInsights:
+        prompt = prompts.REVIEWS.format(listing=listing.as_text(), reviews="\n".join(reviews))
+        return self._json(prompt, ReviewInsights)
 
     def answer(self, listing: Listing, question: str) -> GuestReply:
         prompt = prompts.GUEST.format(
@@ -257,6 +262,10 @@ class DemoService:
             rows.append(MarketRow(name=f"Competitor {i + 1}", scores=self.diagnose(c).scores))
         gaps, advantages = keyword_gaps(listing, competitors)
         return MarketReport(rows=rows, gaps=gaps, advantages=advantages)
+
+    # -- reviews: keyword themes
+    def mine_reviews(self, listing: Listing, reviews: list[str]) -> ReviewInsights:
+        return keyword_insights(reviews)
 
     # -- answer: keyword retrieval over house facts
     def answer(self, listing: Listing, question: str) -> GuestReply:

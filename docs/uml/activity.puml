@@ -11,6 +11,10 @@ if () then ([has competitor listings])
   :Compare with market: rank, gaps, advantages;
 else ([skip])
 endif
+if () then ([has past reviews])
+  :Analyze reviews: praise, complaints, fixes;
+else ([skip])
+endif
 :Choose tone;
 if () then ([compare tones])
   :Write and score a draft per tone;

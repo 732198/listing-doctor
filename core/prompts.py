@@ -80,3 +80,19 @@ HOUSE FACTS FOR YOURS
 
 COMPETITORS
 {competitors}"""
+
+REVIEWS = """You analyze guest reviews of a short-term rental for the host.
+
+Group what guests say into themes. For each theme give how many reviews mention it and one short
+quote copied exactly from a review.
+- praise: what guests love, most mentioned first.
+- complaints: what guests dislike, most mentioned first, each with a practical fix for the host.
+- listing_lines: up to 3 short lines the host could add to the listing, based only on what reviews
+  praise (no invented facts).
+Return JSON.
+
+LISTING
+{listing}
+
+REVIEWS (one per line)
+{reviews}"""

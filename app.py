@@ -13,6 +13,7 @@ from core.ai import TONES, get_service
 from core.models import Listing, Photo, load_sample
 from core.store import get_store
 from core.market import load_sample_competitors, parse_competitor, with_market_gaps
+from core.reviews import load_sample_reviews, split_reviews, with_review_praise
 from core.report import build_report, compare_tones, score_changes, word_diff
 
 st.set_page_config(page_title="Listing Doctor", page_icon="🩺", layout="wide")
@@ -40,13 +41,13 @@ st.markdown(
 ss = st.session_state
 for key, default in {
     "listing": None, "diagnosis": None, "extras": [], "rewrite": None,
-    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None,
+    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None, "insights": None,
 }.items():
     ss.setdefault(key, default)
 
 
 def reset_results():
-    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = ss.market = None
+    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = ss.market = ss.insights = None
     ss.extras, ss.chat, ss.taught = [], [], set()
 
 
@@ -123,8 +124,9 @@ def run(fn, *args, **kwargs):
 st.markdown('<div class="ld-label">Listing Doctor</div>', unsafe_allow_html=True)
 st.title("Fix your listing in minutes")
 
-tab_listing, tab_diag, tab_photos, tab_market, tab_rewrite, tab_guest = st.tabs(
-    ["1 · Your listing", "2 · Diagnose", "3 · Photo coach", "4 · Market check", "5 · Rewrite", "6 · Guest replies"]
+tab_listing, tab_diag, tab_photos, tab_market, tab_reviews, tab_rewrite, tab_guest = st.tabs(
+    ["1 · Your listing", "2 · Diagnose", "3 · Photo coach", "4 · Market check", "5 · Reviews",
+     "6 · Rewrite", "7 · Guest replies"]
 )
 
 # ---------------------------------------------------------------- 1. listing
@@ -222,7 +224,7 @@ with tab_diag:
                     ss.extras = [e for e in D.photo_extras if st.checkbox(e, value=e in ss.extras, key=f"x_{e}")]
                 elif L.photos and service.is_demo:
                     st.caption("Photo scan of your own photos needs a Gemini key.")
-            st.caption("Next: open **3 · Photo coach** or **4 · Market check**, or skip to **5 · Rewrite**.")
+            st.caption("Next: open **3 · Photo coach**, **4 · Market check** or **5 · Reviews**, or skip to **6 · Rewrite**.")
 
 # ---------------------------------------------------------------- 3. photo coach
 with tab_photos:
@@ -293,9 +295,47 @@ with tab_market:
                 st.markdown("**What you have that they don't mention**")
                 for x in M.advantages or ["Nothing yet. The rewrite can fix that."]:
                     st.markdown(f"- {x}")
-            st.caption("Next: open **5 · Rewrite**. The market gaps can go straight into the new draft.")
+            st.caption("Next: open **5 · Reviews**, or **6 · Rewrite**. The market gaps can go straight into the new draft.")
 
-# ---------------------------------------------------------------- 5. rewrite
+# ---------------------------------------------------------------- 5. reviews
+with tab_reviews:
+    L = ss.listing
+    if L is None:
+        st.info("Load a listing in step 1 first.")
+    else:
+        st.caption("Paste your past guest reviews, one per line. Find what to feature and what to fix.")
+        if st.button("Use sample reviews (fictional)"):
+            ss.reviews_text = load_sample_reviews()
+        text = st.text_area("Guest reviews", key="reviews_text", height=180)
+        reviews = split_reviews(text)
+        if st.button("Find themes", type="primary", disabled=not reviews):
+            with st.spinner(f"Reading {len(reviews)} reviews..."):
+                ss.insights = run(service.mine_reviews, L, reviews)
+        I = ss.insights
+        if I:
+            p, c = st.columns(2, gap="large")
+            with p:
+                st.markdown("**What guests love**")
+                for t in I.praise:
+                    st.markdown(f'<div class="ld-card"><b>{esc(t.theme)}</b> · {t.count} reviews'
+                                f'<div style="color:#5A6170;margin-top:4px">"{esc(t.quote)}"</div></div>',
+                                unsafe_allow_html=True)
+            with c:
+                st.markdown("**What to fix**")
+                for t in I.complaints or []:
+                    st.markdown(f'<div class="ld-issue"><b>{esc(t.theme)}</b> · {t.count} reviews'
+                                f'<div style="margin-top:4px">"{esc(t.quote)}"</div>'
+                                f'<div style="margin-top:4px">Fix: {esc(t.fix)}</div></div>',
+                                unsafe_allow_html=True)
+                if not I.complaints:
+                    st.markdown("No repeated complaints.")
+            if I.listing_lines:
+                st.markdown("**Lines you could add to your listing**")
+                for x in I.listing_lines:
+                    st.markdown(f"- {x}")
+            st.caption("Next: open **6 · Rewrite**. What guests praise can go straight into the new draft.")
+
+# ---------------------------------------------------------------- 6. rewrite
 with tab_rewrite:
     L, D = ss.listing, ss.diagnosis
     if D is None:
@@ -305,6 +345,8 @@ with tab_rewrite:
         use_gaps = bool(ss.market and ss.market.gaps) and st.checkbox(
             "Also fix the market gaps from step 4", value=True)
         D_rw = with_market_gaps(D, ss.market.gaps) if use_gaps else D
+        if ss.insights and ss.insights.praise and st.checkbox("Also feature what guests praise (step 5)", value=True):
+            D_rw = with_review_praise(D_rw, ss.insights)
         a1, a2, _ = st.columns([1, 1, 2])
         if a1.button("Write new draft", type="primary"):
             with st.spinner("Writing a new draft..."):
@@ -398,7 +440,7 @@ with tab_rewrite:
             b2.download_button("Download listing (.txt)", R.as_download_text(), file_name="listing.txt")
             st.caption("Copy into Airbnb's listing editor. Direct publishing is out of scope for the MVP.")
 
-# ---------------------------------------------------------------- 6. guest replies
+# ---------------------------------------------------------------- 7. guest replies
 with tab_guest:
     L = ss.listing
     if L is None:

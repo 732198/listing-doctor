@@ -214,3 +214,26 @@ def test_market_check_in_app():
     assert any(c.label.startswith("Also fix the market gaps") for c in at.checkbox)
     [b for b in at.button if b.label == "Write new draft"][0].click().run()
     assert at.session_state.rewrite is not None and not at.exception
+
+
+def test_review_mining_demo():
+    from core.reviews import load_sample_reviews, split_reviews, with_review_praise
+    reviews = split_reviews(load_sample_reviews())
+    assert len(reviews) == 5  # the "Fictional sample" note line is skipped
+    I = svc.mine_reviews(load_sample(), reviews)
+    assert I.praise[0].theme.startswith("Walk") and I.praise[0].count == 3
+    assert I.complaints[0].theme.startswith("Slow") and I.complaints[0].fix
+    assert all(t.quote in " ".join(reviews) for t in I.praise + I.complaints)  # quotes are real
+    d = with_review_praise(svc.diagnose(load_sample()), I)
+    assert sum("Guests praise" in i for i in d.issues) == 3
+
+
+def test_reviews_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label.startswith("Use sample reviews")][0].click().run()
+    [b for b in at.button if b.label == "Find themes"][0].click().run()
+    assert at.session_state.insights is not None and not at.exception
+    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
+    assert any(c.label.startswith("Also feature what guests praise") for c in at.checkbox)

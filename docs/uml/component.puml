@@ -8,27 +8,31 @@ package "Listing Doctor (Python)" {
     [Report and tone comparison\n(report.py)] as Report
     [Market check\n(market.py)] as Market
     [Account store\n(store.py)] as Store
+    [Review mining\n(reviews.py)] as Reviews
     interface "AI service" as IAI
     [GeminiService\n(ai.py)] as Gemini
     [DemoService\n(offline fallback, ai.py)] as Demo
   }
-  artifact "sample listing, photos,\nsample competitors (data/)" as Data
+  artifact "sample listing, photos,\nsample competitors, reviews (data/)" as Data
 }
 component "Gemini API\n(gemini-3.5-flash, text + vision)" as GAPI <<external>>
 component "Supabase\n(Auth + Postgres, row level security)" as SB <<external>>
-UI ..> IAI : <<use>> diagnose, rewrite, review_photos,\ncompare_market, answer
+UI ..> IAI : <<use>> diagnose, rewrite, review_photos,\ncompare_market, mine_reviews, answer
 IAI -- Gemini
 IAI -- Demo
 UI ..> Models : <<use>>
 UI ..> Report : <<use>>
 UI ..> Market : <<use>>
 UI ..> Store : <<use>>
+UI ..> Reviews : <<use>>
+Demo ..> Reviews : <<use>>
 Report ..> IAI : <<use>>
 Gemini ..> Prompts : <<use>>
 Demo ..> Market : <<use>>
 Gemini ..> Market : <<use>>
 Models ..> Data : loads
 Market ..> Data : loads
+Reviews ..> Data : loads
 Gemini --> GAPI : HTTPS
 Store --> SB : HTTPS
 @enduml

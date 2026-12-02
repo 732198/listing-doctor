@@ -163,3 +163,16 @@ class MarketReport(BaseModel):
 
     def yours(self) -> MarketRow | None:
         return next((r for r in self.rows if r.name.lower() == "yours"), None)
+
+
+class ReviewTheme(BaseModel):
+    theme: str
+    count: int = Field(ge=0, description="How many reviews mention it")
+    quote: str = Field(description="Short quote copied exactly from a review")
+    fix: str = Field(default="", description="For complaints: a practical fix")
+
+
+class ReviewInsights(BaseModel):
+    praise: list[ReviewTheme]
+    complaints: list[ReviewTheme]
+    listing_lines: list[str] = Field(default_factory=list)
