@@ -1,14 +1,31 @@
 @startuml activity
 start
-:Load listing (sample, or paste text and photos);
+:Load listing (sample, saved listing, or paste text and photos);
 :Diagnose: score listing and scan photos;
 :Confirm extras seen in photos;
+if () then ([wants photo advice])
+  :Review photos: cover, order, fixes;
+else ([skip])
+endif
+if () then ([has competitor listings])
+  :Compare with market: rank, gaps, advantages;
+else ([skip])
+endif
 :Choose tone;
-:Generate rewrite;
+if () then ([compare tones])
+  :Write and score a draft per tone;
+  :Pick one draft;
+else ([single tone])
+  :Generate rewrite;
+endif
 repeat
-  :Review draft and new score;
+  :Review draft, score changes and word changes;
   backward :Enter change request and refine draft;
 repeat while () is ([needs change]) not ([approved])
-:Download listing (.txt);
+:Download listing and report (.txt);
+if () then ([signed in])
+  :Save listing and report to history;
+else ([else])
+endif
 stop
 @enduml

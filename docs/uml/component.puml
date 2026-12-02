@@ -3,20 +3,32 @@ skinparam componentStyle uml2
 package "Listing Doctor (Python)" {
   [Streamlit UI\n(app.py)] as UI
   package "App Core (core/)" {
-    [Listing models\n(models.py)] as Models
+    [Listing models and schemas\n(models.py)] as Models
     [Prompts and rubric\n(prompts.py)] as Prompts
+    [Report and tone comparison\n(report.py)] as Report
+    [Market check\n(market.py)] as Market
+    [Account store\n(store.py)] as Store
     interface "AI service" as IAI
-    [Listing Analyzer and Guest Reply Agent\nGeminiService (ai.py)] as Gemini
+    [GeminiService\n(ai.py)] as Gemini
     [DemoService\n(offline fallback, ai.py)] as Demo
   }
-  artifact "sample_listing.json\nand photos (data/)" as Data
+  artifact "sample listing, photos,\nsample competitors (data/)" as Data
 }
 component "Gemini API\n(gemini-3.5-flash, text + vision)" as GAPI <<external>>
-UI ..> IAI : <<use>> diagnose, rewrite, answer
+component "Supabase\n(Auth + Postgres, row level security)" as SB <<external>>
+UI ..> IAI : <<use>> diagnose, rewrite, review_photos,\ncompare_market, answer
 IAI -- Gemini
 IAI -- Demo
 UI ..> Models : <<use>>
+UI ..> Report : <<use>>
+UI ..> Market : <<use>>
+UI ..> Store : <<use>>
+Report ..> IAI : <<use>>
 Gemini ..> Prompts : <<use>>
+Demo ..> Market : <<use>>
+Gemini ..> Market : <<use>>
 Models ..> Data : loads
+Market ..> Data : loads
 Gemini --> GAPI : HTTPS
+Store --> SB : HTTPS
 @enduml

@@ -3,27 +3,44 @@ left to right direction
 skinparam packageStyle rectangle
 actor Host
 actor "Gemini AI service" as Gemini <<system>>
+actor "Supabase" as Supa <<system>>
 rectangle "Listing Doctor" {
   usecase "Load listing" as UC1
   usecase "Diagnose listing" as UC2
   usecase "Scan photos for unlisted extras" as UC2a
+  usecase "Review photos" as UC6
+  usecase "Compare with market" as UC7
   usecase "Rewrite listing" as UC3
+  usecase "Compare tones" as UC3b
   usecase "Refine draft" as UC3a
-  usecase "Download listing" as UC4
+  usecase "Download listing and report" as UC4
   usecase "Draft guest reply" as UC5
   usecase "Flag question for host" as UC5a
+  usecase "Teach answer" as UC5b
+  usecase "Save work and view history" as UC8
+  usecase "Sign in" as UC9
 }
 Host -- UC1
 Host -- UC2
+Host -- UC6
+Host -- UC7
 Host -- UC3
 Host -- UC4
 Host -- UC5
+Host -- UC8
 UC2 ..> UC2a : <<include>>
 UC3a ..> UC3 : <<extend>>
+UC3b ..> UC3 : <<extend>>
 UC5a ..> UC5 : <<extend>>
-UC2 -- Gemini
-UC3 -- Gemini
-UC5 -- Gemini
+UC5b ..> UC5a : <<extend>>
+UC8 ..> UC9 : <<include>>
+Gemini -- UC2
+Gemini -- UC6
+Gemini -- UC7
+Gemini -- UC3
+Gemini -- UC5
+Supa -- UC8
+Supa -- UC9
 note bottom of UC5
   The host pastes the guest's message.
   Guests do not use the app directly.

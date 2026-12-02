@@ -3,10 +3,18 @@ start
 :Host enters guest question;
 :Match question against listing and house facts;
 if () then ([answer in facts])
-  :Draft reply from facts;
+  :Draft reply from facts in the guest's language;
 else ([else])
   :Draft holding reply;
   :Flag question for host;
+  if () then ([host answers])
+    :Add answer to house facts;
+    if () then ([signed in])
+      :Save answer to account;
+    else ([else])
+    endif
+  else ([later])
+  endif
 endif
 :Show reply to host;
 stop
