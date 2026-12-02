@@ -9,7 +9,7 @@ from html import escape as esc
 
 import streamlit as st
 
-from core.ai import TONES, get_service
+from core.ai import TONES, get_service, with_fallback
 from core.models import Listing, Photo, load_sample
 from core.store import get_store
 from core.market import load_sample_competitors, parse_competitor, with_market_gaps
@@ -111,6 +111,20 @@ with st.sidebar:
         st.rerun()
 
 
+def ai(task):
+    """Run an AI task; if Gemini is unavailable, fall back to demo mode with a clear message."""
+    try:
+        result, err = with_fallback(service, task)
+    except Exception as e:
+        st.error(f"The AI call failed: {e}. Try again.")
+        return None
+    if err is not None:
+        msg = str(err)
+        why = "the free daily Gemini quota is used up" if "429" in msg or "RESOURCE_EXHAUSTED" in msg else "Gemini didn't respond"
+        st.warning(f"Live AI unavailable ({why}). Showing a demo-mode result instead; it uses rules, not Gemini.")
+    return result
+
+
 def run(fn, *args, **kwargs):
     """Call the AI layer and show a friendly error instead of a stack trace."""
     try:
@@ -198,7 +212,7 @@ with tab_diag:
     else:
         if st.button("Diagnose my listing", type="primary"):
             with st.spinner("Scoring your listing and scanning photos..."):
-                ss.diagnosis = run(service.diagnose, L)
+                ss.diagnosis = ai(lambda s: s.diagnose(L))
                 ss.extras = list(ss.diagnosis.photo_extras) if ss.diagnosis else []
                 ss.rewrite = ss.new_diagnosis = ss.compare = None
         D = ss.diagnosis
@@ -236,7 +250,7 @@ with tab_photos:
     else:
         if st.button("Review my photos", type="primary"):
             with st.spinner("Looking at every photo..."):
-                ss.photo_review = run(service.review_photos, L)
+                ss.photo_review = ai(lambda s: s.review_photos(L))
         P = ss.photo_review
         if P:
             order = P.clean_order(len(L.photos))
@@ -275,7 +289,7 @@ with tab_market:
         comps = [x for x in (parse_competitor(t) for t in texts) if x]
         if st.button("Compare with the market", type="primary", disabled=not comps):
             with st.spinner("Scoring every listing..."):
-                ss.market = run(service.compare_market, L, comps)
+                ss.market = ai(lambda s: s.compare_market(L, comps))
         M = ss.market
         if M:
             ranked = M.rank()
@@ -310,7 +324,7 @@ with tab_reviews:
         reviews = split_reviews(text)
         if st.button("Find themes", type="primary", disabled=not reviews):
             with st.spinner(f"Reading {len(reviews)} reviews..."):
-                ss.insights = run(service.mine_reviews, L, reviews)
+                ss.insights = ai(lambda s: s.mine_reviews(L, reviews))
         I = ss.insights
         if I:
             p, c = st.columns(2, gap="large")
@@ -350,11 +364,11 @@ with tab_rewrite:
         a1, a2, _ = st.columns([1, 1, 2])
         if a1.button("Write new draft", type="primary"):
             with st.spinner("Writing a new draft..."):
-                ss.rewrite = run(service.rewrite, L, D_rw, ss.extras, tone)
+                ss.rewrite = ai(lambda s: s.rewrite(L, D_rw, ss.extras, tone))
                 ss.new_diagnosis, ss.tone = None, tone
         if a2.button("Compare all 3 tones"):
             with st.spinner("Writing and scoring three drafts..."):
-                ss.compare = run(compare_tones, service, L, D_rw, ss.extras, TONES)
+                ss.compare = ai(lambda s: compare_tones(s, L, D_rw, ss.extras, TONES))
         if ss.compare:
             st.markdown("**Three drafts, scored.** Pick the one that sounds most like you.")
             cols = st.columns(len(ss.compare))
@@ -374,7 +388,7 @@ with tab_rewrite:
         R = ss.rewrite
         if R:
             if ss.new_diagnosis is None:
-                ss.new_diagnosis = run(service.diagnose, R.to_listing(L))
+                ss.new_diagnosis = ai(lambda s: s.diagnose(R.to_listing(L)))
             c1, c2 = st.columns([2, 1], gap="large")
             with c1:
                 st.markdown(
@@ -434,7 +448,7 @@ with tab_rewrite:
             b1, b2 = st.columns([1, 3])
             if b1.button("Refine draft", disabled=not fix):
                 with st.spinner("Updating the draft..."):
-                    ss.rewrite = run(service.rewrite, L, D_rw, ss.extras, tone, fix) or R
+                    ss.rewrite = ai(lambda s: s.rewrite(L, D_rw, ss.extras, tone, fix)) or R
                     ss.new_diagnosis = None
                     st.rerun()
             b2.download_button("Download listing (.txt)", R.as_download_text(), file_name="listing.txt")
@@ -460,7 +474,7 @@ with tab_guest:
                 asked = typed_q
         if asked:
             with st.spinner("Drafting a reply..."):
-                r = run(service.answer, L, asked)
+                r = ai(lambda s: s.answer(L, asked))
             if r:
                 ss.chat.append((asked, r))
         for i in reversed(range(len(ss.chat))):

@@ -293,3 +293,14 @@ def get_service(api_key: str | None, force_demo: bool = False):
     if api_key and not force_demo:
         return GeminiService(api_key)
     return DemoService()
+
+
+def with_fallback(service, task):
+    """Run task(service). If a live Gemini call fails (quota, network, bad key), rerun the
+    same task in demo mode so the host still gets a result. Returns (result, error_or_None)."""
+    try:
+        return task(service), None
+    except Exception as e:
+        if service.is_demo:
+            raise
+        return task(DemoService()), e

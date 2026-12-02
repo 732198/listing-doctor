@@ -237,3 +237,32 @@ def test_reviews_in_app():
     assert at.session_state.insights is not None and not at.exception
     [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
     assert any(c.label.startswith("Also feature what guests praise") for c in at.checkbox)
+
+
+class QuotaExhausted:
+    """Stands in for GeminiService when the free daily quota is used up."""
+    name, model, is_demo = "Gemini", "gemini-test", False
+
+    def __getattr__(self, method):
+        def fail(*a, **k):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded")
+        return fail
+
+
+def test_with_fallback_uses_demo_when_gemini_fails():
+    from core.ai import with_fallback
+    L = load_sample()
+    result, err = with_fallback(QuotaExhausted(), lambda s: s.diagnose(L))
+    assert err is not None and result.overall == svc.diagnose(L).overall
+    result, err = with_fallback(svc, lambda s: s.diagnose(L))
+    assert err is None
+
+
+def test_app_falls_back_when_quota_is_used_up(monkeypatch):
+    import core.ai
+    monkeypatch.setattr(core.ai, "get_service", lambda key, force_demo=False: QuotaExhausted())
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
+    assert at.session_state.diagnosis is not None and not at.exception
+    assert any("quota" in w.value for w in at.warning)
