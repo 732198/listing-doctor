@@ -234,6 +234,8 @@ with tab_listing:
                 f'{L.word_count}-word description</div></div>',
                 unsafe_allow_html=True,
             )
+            for issue in L.length_issues():
+                st.warning(issue)
             if L.photos:
                 cols = st.columns(min(len(L.photos), 4))
                 for c, p in zip(cols * 4, L.photos):
