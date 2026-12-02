@@ -16,7 +16,7 @@ python run.py app     # opens the app at http://localhost:8501 (Ctrl+C to stop)
 
 `python run.py` on its own prints the full guide. `python run.py check` shows what's installed and what to run next.
 
-**Live AI (optional):** `python run.py key` saves your Gemini API key to `.streamlit/secrets.toml` (git ignores this file). Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key the app runs in **demo mode**: the sample listing works fully offline. Optional: set `GEMINI_MODEL` to change the model (default `gemini-2.5-flash`).
+**Live AI (optional):** `python run.py key` saves your Gemini API key to `.streamlit/secrets.toml` (git ignores this file). Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key the app runs in **demo mode**: the sample listing works fully offline. Optional: set `GEMINI_MODEL` to change the model (default `gemini-3.5-flash`).
 
 GitHub runs the tests on every push (`.github/workflows/tests.yml`).
 

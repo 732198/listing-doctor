@@ -11,7 +11,7 @@ package "Listing Doctor (Python)" {
   }
   artifact "sample_listing.json\nand photos (data/)" as Data
 }
-component "Gemini API\n(gemini-2.5-flash, text + vision)" as GAPI <<external>>
+component "Gemini API\n(gemini-3.5-flash, text + vision)" as GAPI <<external>>
 UI ..> IAI : <<use>> diagnose, rewrite, answer
 IAI -- Gemini
 IAI -- Demo

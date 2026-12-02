@@ -40,6 +40,7 @@ def test_guest_answers_only_from_facts():
 
 def test_app_full_flow_in_demo_mode():
     at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()  # force demo mode even if a local Gemini key exists
     [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
     assert at.session_state.listing is not None
     [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()

@@ -44,3 +44,12 @@ Not handled yet (only list in the PDF as planned if the team agrees):
 - Very short listings or listings with no photos (the flow runs, but the advice has not been checked).
 - Notifications or reminders for flagged guest questions.
 - Saved history between sessions (cut with the database).
+
+## Live Gemini run (Dec 1, 2026, sample Newport listing, gemini-3.5-flash)
+
+`gemini-2.5-flash` is closed to new API users, and `gemini-3.8-flash` / `gemini-3.7-flash` returned 503 (high demand), so the app now defaults to `gemini-3.5-flash`.
+
+- Diagnose: 4.0 / 10 (title 5, description 3, amenities 4), about 7 seconds. Photo scan found: outdoor shower, bicycles, outdoor seating / lawn chairs.
+- Rewrite, re-scored by Gemini: Warm and casual 7.7, Polished and upscale 7.0, Short and punchy 8.0.
+- Guest replies: parking, beach distance and pets answered from the house facts; "Is there a hot tub?" and "What is the door code?" flagged for the host.
+- Live scores vary between runs, because Gemini judges against the rubric each time. These replace the demo-mode 5.2 to 9.2.

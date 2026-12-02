@@ -116,7 +116,7 @@ def check() -> None:
             line(ok, f"Package: {pkg}", "python run.py setup")
     has_key = bool(os.getenv("GEMINI_API_KEY")) or (SECRETS.exists() and "GEMINI_API_KEY" in SECRETS.read_text())
     line(has_key, "Gemini API key (optional)", "python run.py key   (or keep using demo mode)")
-    print(f"\n   Model: {os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')}  (change with the GEMINI_MODEL env var)")
+    print(f"\n   Model: {os.getenv('GEMINI_MODEL', 'gemini-3.5-flash')}  (change with the GEMINI_MODEL env var)")
     print("   Mode when the app starts: " + ("live Gemini" if has_key else "demo mode (offline)"))
 
 
