@@ -51,3 +51,6 @@ create policy "own facts" on public.learned_facts for all
 -- Newer Supabase projects do not grant table access automatically.
 -- Signed-in hosts get access; the policies above still limit them to their own rows.
 grant select, insert, update, delete on public.listings, public.reports, public.learned_facts to authenticated;
+
+-- Keep only the privileges the app uses (TRUNCATE would skip row level security).
+revoke references, trigger, truncate on public.listings, public.reports, public.learned_facts from authenticated;
