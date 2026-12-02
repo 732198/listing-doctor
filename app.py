@@ -11,6 +11,7 @@ import streamlit as st
 
 from core.ai import TONES, get_service
 from core.models import Listing, Photo, load_sample
+from core.report import build_report, compare_tones, score_changes, word_diff
 
 st.set_page_config(page_title="Listing Doctor", page_icon="🩺", layout="wide")
 
@@ -25,6 +26,8 @@ st.markdown(
       .ld-issue {background:#FFF8F0; border:1px solid #EBD9C3; border-radius:8px; padding:8px 12px; margin:6px 0;}
       .ld-before {color:#8A8F99; text-decoration:line-through;}
       .ld-after {font-size:22px; font-weight:700; color:#1B2A4A;}
+      .ld-removed {color:#B5452F; text-decoration:line-through; background:#FBEAE5;}
+      .ld-added {color:#1F5E40; background:#E3F2EA; font-weight:600;}
       .ld-pill {display:inline-block; background:#EFE8DC; border-radius:20px; padding:3px 12px; margin:2px 4px 2px 0; font-size:14px;}
     </style>
     """,
@@ -35,13 +38,13 @@ st.markdown(
 ss = st.session_state
 for key, default in {
     "listing": None, "diagnosis": None, "extras": [], "rewrite": None,
-    "new_diagnosis": None, "chat": [], "error": None,
+    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None,
 }.items():
     ss.setdefault(key, default)
 
 
 def reset_results():
-    ss.diagnosis = ss.rewrite = ss.new_diagnosis = None
+    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = None
     ss.extras, ss.chat = [], []
 
 
@@ -149,7 +152,7 @@ with tab_diag:
             with st.spinner("Scoring your listing and scanning photos..."):
                 ss.diagnosis = run(service.diagnose, L)
                 ss.extras = list(ss.diagnosis.photo_extras) if ss.diagnosis else []
-                ss.rewrite = ss.new_diagnosis = None
+                ss.rewrite = ss.new_diagnosis = ss.compare = None
         D = ss.diagnosis
         if D:
             c1, c2 = st.columns([1, 2], gap="large")
@@ -182,10 +185,30 @@ with tab_rewrite:
         st.info("Run the diagnosis in step 2 first.")
     else:
         tone = st.radio("Tone", TONES, horizontal=True)
-        if st.button("Write new draft", type="primary"):
+        a1, a2, _ = st.columns([1, 1, 2])
+        if a1.button("Write new draft", type="primary"):
             with st.spinner("Writing a new draft..."):
                 ss.rewrite = run(service.rewrite, L, D, ss.extras, tone)
-                ss.new_diagnosis = None
+                ss.new_diagnosis, ss.tone = None, tone
+        if a2.button("Compare all 3 tones"):
+            with st.spinner("Writing and scoring three drafts..."):
+                ss.compare = run(compare_tones, service, L, D, ss.extras, TONES)
+        if ss.compare:
+            st.markdown("**Three drafts, scored.** Pick the one that sounds most like you.")
+            cols = st.columns(len(ss.compare))
+            for i, (c, res) in enumerate(zip(cols, ss.compare)):
+                best = " · best score" if i == 0 else ""
+                c.markdown(
+                    f'<div class="ld-card"><div class="ld-label">{esc(res.tone)}{best}</div>'
+                    f'<div class="ld-score good">{res.diagnosis.overall}</div>'
+                    f'<div style="font-weight:600;margin-top:6px">{esc(res.rewrite.title)}</div></div>',
+                    unsafe_allow_html=True,
+                )
+                if c.button("Use this draft", key=f"use_{res.tone}", use_container_width=True):
+                    ss.rewrite, ss.new_diagnosis, ss.tone = res.rewrite, res.diagnosis, res.tone
+                    ss.compare = None
+                    st.rerun()
+            st.divider()
         R = ss.rewrite
         if R:
             if ss.new_diagnosis is None:
@@ -214,6 +237,23 @@ with tab_rewrite:
                 st.markdown("**What changed**")
                 for c in R.changes:
                     st.markdown(f"- {c}")
+            nd = ss.new_diagnosis
+            if nd:
+                st.divider()
+                st.subheader("Before and after")
+                cols = st.columns(4)
+                for c, ch in zip(cols, score_changes(D, nd)):
+                    c.metric(ch.name, f"{ch.after:g}", f"{ch.delta:+g}")
+                with st.expander("See every word that changed in the description"):
+                    html = " ".join(
+                        f'<span class="ld-{op}">{esc(t)}</span>' for op, t in word_diff(L.description, R.description)
+                    )
+                    st.markdown(f'<div class="ld-card" style="line-height:1.8">{html}</div>',
+                                unsafe_allow_html=True)
+                st.download_button(
+                    "Download before and after report (.txt)",
+                    build_report(L, D, R, nd, ss.tone or tone), file_name="listing-doctor-report.txt",
+                )
             st.divider()
             fix = st.text_input("Need a change? Tell the AI",
                                 placeholder="Keep it casual and mention the 5-minute walk to the beach")

@@ -3,6 +3,7 @@ from streamlit.testing.v1 import AppTest
 
 from core.ai import TONES, DemoService
 from core.models import Listing, load_sample
+from core.report import build_report, compare_tones, score_changes, word_diff
 
 svc = DemoService()
 
@@ -69,6 +70,42 @@ def test_unticked_extra_stays_out_of_rewrite():
         r = svc.rewrite(L, d, kept, tone)
         assert "bike" not in r.description.lower()
         assert "Two bikes" not in r.amenities
+
+
+def test_compare_tones_scores_all_and_sorts_best_first():
+    L = load_sample()
+    d = svc.diagnose(L)
+    results = compare_tones(svc, L, d, d.photo_extras, TONES)
+    assert {r.tone for r in results} == set(TONES)
+    scores = [r.diagnosis.overall for r in results]
+    assert scores == sorted(scores, reverse=True) and scores[-1] > d.overall
+
+
+def test_score_changes_diff_and_report():
+    L = load_sample()
+    d = svc.diagnose(L)
+    r = svc.rewrite(L, d, d.photo_extras, TONES[0])
+    nd = svc.diagnose(r.to_listing(L))
+    changes = score_changes(d, nd)
+    assert changes[0].name == "Overall" and changes[0].delta == round(nd.overall - d.overall, 1) > 0
+    ops = {op for op, _ in word_diff(L.description, r.description)}
+    assert {"added", "removed"} <= ops
+    assert word_diff("a b c", "a b c") == [("same", "a b c")]
+    report = build_report(L, d, r, nd, TONES[0])
+    assert r.title in report and "Outdoor shower" in report and "->" in report
+
+
+def test_compare_and_use_draft_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
+    [b for b in at.button if b.label == "Compare all 3 tones"][0].click().run()
+    assert len(at.session_state.compare) == 3
+    [b for b in at.button if b.label == "Use this draft"][0].click().run()
+    assert at.session_state.rewrite is not None and at.session_state.compare is None
+    assert any(m.label == "Overall" for m in at.metric)
+    assert not at.exception
 
 
 def test_pasted_html_is_shown_as_text():
