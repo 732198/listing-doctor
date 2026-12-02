@@ -32,7 +32,7 @@ Listing Doctor: how to build and run
 First time (about 2 minutes):
   1. python run.py setup     creates a virtual environment in .venv and installs
                              Streamlit, the Gemini SDK, Pydantic and pytest
-  2. python run.py test      runs 16 tests, including a full click-through
+  2. python run.py test      runs 18 tests, including a full click-through
   3. python run.py app       opens the app at http://localhost:8501
 
 After that, only step 3. Stop the app with Ctrl+C in this window.

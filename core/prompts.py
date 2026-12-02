@@ -60,3 +60,23 @@ LISTING
 {listing}
 
 PHOTO NUMBERS: {numbers}"""
+
+MARKET = """You compare a host's short-term rental listing with competing listings nearby.
+
+{rubric}
+
+Score every listing with the rubric (the host's listing is named "Yours"). Then list:
+- gaps: specific things guests can see in competitor listings that "Yours" leaves out or undersells
+  (for example walking distances in the title, a grill, a workspace). Only name a gap if the host's
+  house facts show they actually have it, or say "if you have it" when the facts don't say.
+- advantages: things "Yours" offers that the competitors don't mention.
+Be specific and brief. Return JSON.
+
+YOURS
+{yours}
+
+HOUSE FACTS FOR YOURS
+{facts}
+
+COMPETITORS
+{competitors}"""

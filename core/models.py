@@ -141,3 +141,25 @@ class PhotoReview(BaseModel):
 
     def note(self, i: int) -> PhotoNote | None:
         return next((p for p in self.photos if p.index == i), None)
+
+
+class MarketRow(BaseModel):
+    name: str = Field(description='"Yours" or "Competitor 1", "Competitor 2", ...')
+    scores: Scores
+
+    @property
+    def overall(self) -> float:
+        s = self.scores
+        return round((s.title + s.description + s.amenities) / 3, 1)
+
+
+class MarketReport(BaseModel):
+    rows: list[MarketRow]
+    gaps: list[str] = Field(description="What competitors show that the host's listing leaves out")
+    advantages: list[str] = Field(default_factory=list)
+
+    def rank(self) -> list[MarketRow]:
+        return sorted(self.rows, key=lambda r: -r.overall)
+
+    def yours(self) -> MarketRow | None:
+        return next((r for r in self.rows if r.name.lower() == "yours"), None)

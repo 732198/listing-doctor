@@ -187,3 +187,30 @@ def test_photo_coach_in_app():
     [b for b in at.button if b.label == "Review my photos"][0].click().run()
     assert at.session_state.photo_review is not None and not at.exception
     assert any("Cover" in m.value for m in at.markdown)
+
+
+def test_market_check_demo():
+    from core.market import keyword_gaps, load_sample_competitors, parse_competitor, with_market_gaps
+    L, comps = load_sample(), load_sample_competitors()
+    M = svc.compare_market(L, comps)
+    assert [r.name for r in M.rows] == ["Yours", "Competitor 1", "Competitor 2"]
+    assert M.yours().overall == svc.diagnose(L).overall  # same score as the Diagnose step
+    assert "walking distance in the title" in M.gaps and "bikes" in M.gaps
+    assert not any("pet" in g for g in M.gaps)  # house facts say no pets
+    assert parse_competitor("  \n ") is None and parse_competitor("T\nD").title == "T"
+    d = with_market_gaps(svc.diagnose(L), ["bikes"])
+    assert d.issues[-1].endswith("bikes") and len(svc.diagnose(L).issues) == len(d.issues) - 1
+
+
+def test_market_check_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label.startswith("Use sample competitors")][0].click().run()
+    [b for b in at.button if b.label == "Compare with the market"][0].click().run()
+    assert at.session_state.market is not None and not at.exception
+    assert any("You rank 3 of 3" in m.value for m in at.markdown)
+    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
+    assert any(c.label.startswith("Also fix the market gaps") for c in at.checkbox)
+    [b for b in at.button if b.label == "Write new draft"][0].click().run()
+    assert at.session_state.rewrite is not None and not at.exception

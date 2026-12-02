@@ -14,7 +14,9 @@ import os
 import re
 
 from . import prompts
-from .models import Diagnosis, GuestReply, Listing, PhotoNote, PhotoReview, Rewrite, Scores
+from .market import competitors_text, keyword_gaps
+from .models import (Diagnosis, GuestReply, Listing, MarketReport, MarketRow, PhotoNote,
+                     PhotoReview, Rewrite, Scores)
 
 DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 TONES = ["Warm and casual", "Polished and upscale", "Short and punchy"]
@@ -76,6 +78,12 @@ class GeminiService:
             types.Part.from_bytes(data=p.data, mime_type=p.mime_type) for p in listing.photos
         ]
         return self._json(parts, PhotoReview)
+
+    def compare_market(self, listing: Listing, competitors: list[Listing]) -> MarketReport:
+        prompt = prompts.MARKET.format(rubric=prompts.RUBRIC, yours=listing.as_text(),
+                                       facts=listing.house_facts or "none",
+                                       competitors=competitors_text(competitors))
+        return self._json(prompt, MarketReport)
 
     def answer(self, listing: Listing, question: str) -> GuestReply:
         prompt = prompts.GUEST.format(
@@ -240,6 +248,15 @@ class DemoService:
         order = sorted(range(len(notes)), key=lambda i: -notes[i].score)
         missing = SAMPLE_MISSING_SHOTS if listing.photos and listing.photos[0].name in SAMPLE_PHOTO_NOTES else []
         return PhotoReview(cover=order[0] if order else 0, order=order, photos=notes, missing=missing)
+
+    # -- market: rubric scores for every listing plus keyword gaps
+    def compare_market(self, listing: Listing, competitors: list[Listing]) -> MarketReport:
+        rows = [MarketRow(name="Yours", scores=self.diagnose(listing).scores)]  # same score as step 2
+        for i, c in enumerate(competitors):
+            c = Listing(c.title, c.description, c.amenities, c.location or listing.location)
+            rows.append(MarketRow(name=f"Competitor {i + 1}", scores=self.diagnose(c).scores))
+        gaps, advantages = keyword_gaps(listing, competitors)
+        return MarketReport(rows=rows, gaps=gaps, advantages=advantages)
 
     # -- answer: keyword retrieval over house facts
     def answer(self, listing: Listing, question: str) -> GuestReply:

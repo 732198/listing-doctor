@@ -12,6 +12,7 @@ import streamlit as st
 from core.ai import TONES, get_service
 from core.models import Listing, Photo, load_sample
 from core.store import get_store
+from core.market import load_sample_competitors, parse_competitor, with_market_gaps
 from core.report import build_report, compare_tones, score_changes, word_diff
 
 st.set_page_config(page_title="Listing Doctor", page_icon="🩺", layout="wide")
@@ -39,13 +40,13 @@ st.markdown(
 ss = st.session_state
 for key, default in {
     "listing": None, "diagnosis": None, "extras": [], "rewrite": None,
-    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None,
+    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None,
 }.items():
     ss.setdefault(key, default)
 
 
 def reset_results():
-    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = None
+    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = ss.market = None
     ss.extras, ss.chat, ss.taught = [], [], set()
 
 
@@ -122,8 +123,8 @@ def run(fn, *args, **kwargs):
 st.markdown('<div class="ld-label">Listing Doctor</div>', unsafe_allow_html=True)
 st.title("Fix your listing in minutes")
 
-tab_listing, tab_diag, tab_photos, tab_rewrite, tab_guest = st.tabs(
-    ["1 · Your listing", "2 · Diagnose", "3 · Photo coach", "4 · Rewrite", "5 · Guest replies"]
+tab_listing, tab_diag, tab_photos, tab_market, tab_rewrite, tab_guest = st.tabs(
+    ["1 · Your listing", "2 · Diagnose", "3 · Photo coach", "4 · Market check", "5 · Rewrite", "6 · Guest replies"]
 )
 
 # ---------------------------------------------------------------- 1. listing
@@ -221,7 +222,7 @@ with tab_diag:
                     ss.extras = [e for e in D.photo_extras if st.checkbox(e, value=e in ss.extras, key=f"x_{e}")]
                 elif L.photos and service.is_demo:
                     st.caption("Photo scan of your own photos needs a Gemini key.")
-            st.caption("Next: open **3 · Photo coach**, or skip to **4 · Rewrite**.")
+            st.caption("Next: open **3 · Photo coach** or **4 · Market check**, or skip to **5 · Rewrite**.")
 
 # ---------------------------------------------------------------- 3. photo coach
 with tab_photos:
@@ -255,23 +256,63 @@ with tab_photos:
                 st.markdown("**Photos to add**")
                 for m in P.missing:
                     st.markdown(f"- {m}")
-        st.caption("Next: open **4 · Rewrite**.")
+        st.caption("Next: open **4 · Market check**.")
 
-# ---------------------------------------------------------------- 4. rewrite
+# ---------------------------------------------------------------- 4. market check
+with tab_market:
+    L = ss.listing
+    if L is None:
+        st.info("Load a listing in step 1 first.")
+    else:
+        st.caption("Paste up to 3 listings you compete with: the title on the first line, then the description.")
+        if st.button("Use sample competitors (fictional)"):
+            for i, c in enumerate(load_sample_competitors()):
+                ss[f"comp_{i}"] = f"{c.title}\n{c.description}\nAmenities: {', '.join(c.amenities)}"
+        cols = st.columns(3)
+        texts = [c.text_area(f"Competitor {i + 1}", key=f"comp_{i}", height=180) for i, c in enumerate(cols)]
+        comps = [x for x in (parse_competitor(t) for t in texts) if x]
+        if st.button("Compare with the market", type="primary", disabled=not comps):
+            with st.spinner("Scoring every listing..."):
+                ss.market = run(service.compare_market, L, comps)
+        M = ss.market
+        if M:
+            ranked = M.rank()
+            place = next(i for i, r in enumerate(ranked) if r.name == "Yours") + 1
+            st.markdown(f"**You rank {place} of {len(ranked)}.**")
+            st.dataframe(
+                [{"Listing": r.name, "Overall": r.overall, "Title": r.scores.title,
+                  "Description": r.scores.description, "Amenities": r.scores.amenities} for r in ranked],
+                hide_index=True, use_container_width=True,
+            )
+            g, a = st.columns(2, gap="large")
+            with g:
+                st.markdown("**What they show that you don't**")
+                for x in M.gaps or ["Nothing major."]:
+                    st.markdown(f'<div class="ld-issue">{esc(x)}</div>', unsafe_allow_html=True)
+            with a:
+                st.markdown("**What you have that they don't mention**")
+                for x in M.advantages or ["Nothing yet. The rewrite can fix that."]:
+                    st.markdown(f"- {x}")
+            st.caption("Next: open **5 · Rewrite**. The market gaps can go straight into the new draft.")
+
+# ---------------------------------------------------------------- 5. rewrite
 with tab_rewrite:
     L, D = ss.listing, ss.diagnosis
     if D is None:
         st.info("Run the diagnosis in step 2 first.")
     else:
         tone = st.radio("Tone", TONES, horizontal=True)
+        use_gaps = bool(ss.market and ss.market.gaps) and st.checkbox(
+            "Also fix the market gaps from step 4", value=True)
+        D_rw = with_market_gaps(D, ss.market.gaps) if use_gaps else D
         a1, a2, _ = st.columns([1, 1, 2])
         if a1.button("Write new draft", type="primary"):
             with st.spinner("Writing a new draft..."):
-                ss.rewrite = run(service.rewrite, L, D, ss.extras, tone)
+                ss.rewrite = run(service.rewrite, L, D_rw, ss.extras, tone)
                 ss.new_diagnosis, ss.tone = None, tone
         if a2.button("Compare all 3 tones"):
             with st.spinner("Writing and scoring three drafts..."):
-                ss.compare = run(compare_tones, service, L, D, ss.extras, TONES)
+                ss.compare = run(compare_tones, service, L, D_rw, ss.extras, TONES)
         if ss.compare:
             st.markdown("**Three drafts, scored.** Pick the one that sounds most like you.")
             cols = st.columns(len(ss.compare))
@@ -351,13 +392,13 @@ with tab_rewrite:
             b1, b2 = st.columns([1, 3])
             if b1.button("Refine draft", disabled=not fix):
                 with st.spinner("Updating the draft..."):
-                    ss.rewrite = run(service.rewrite, L, D, ss.extras, tone, fix) or R
+                    ss.rewrite = run(service.rewrite, L, D_rw, ss.extras, tone, fix) or R
                     ss.new_diagnosis = None
                     st.rerun()
             b2.download_button("Download listing (.txt)", R.as_download_text(), file_name="listing.txt")
             st.caption("Copy into Airbnb's listing editor. Direct publishing is out of scope for the MVP.")
 
-# ---------------------------------------------------------------- 5. guest replies
+# ---------------------------------------------------------------- 6. guest replies
 with tab_guest:
     L = ss.listing
     if L is None:
