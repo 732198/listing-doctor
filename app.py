@@ -15,6 +15,7 @@ from core.store import get_store
 from core.market import load_sample_competitors, parse_competitor
 from core.photos import missing_shots, order_strips, retakes, shot_list_text, story_order
 from core.trust import CONFIRM, SUPPORTED, apply_safer, check_rewrite, guard_reply
+from core.personas import guest_view, tally
 from core.fixfirst import build_cards, with_fixes
 from core.reviews import load_sample_reviews, split_reviews
 from core.report import build_report, compare_tones, score_changes, word_diff
@@ -44,13 +45,13 @@ st.markdown(
 ss = st.session_state
 for key, default in {
     "listing": None, "diagnosis": None, "extras": [], "rewrite": None,
-    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None, "insights": None, "confirmed_claims": set(), "reply_flags": {},
+    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None, "insights": None, "confirmed_claims": set(), "personas": None, "personas_after": None, "reply_flags": {},
 }.items():
     ss.setdefault(key, default)
 
 
 def reset_results():
-    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = ss.market = ss.insights = None
+    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = ss.market = ss.insights = ss.personas = ss.personas_after = None
     ss.extras, ss.chat, ss.taught = [], [], set()
     ss.confirmed_claims, ss.reply_flags = set(), {}
 
@@ -137,6 +138,25 @@ def fix_cards():
 def chosen_fixes(cards):
     """Cards the host ticked; the top 3 start ticked."""
     return [c for k, c in enumerate(cards) if ss.get(f"fix_{c.key}", k < 3)]
+
+
+VERDICT_STYLE = {"Book": "#2F7A55", "Maybe": "#9A6B1F", "Scroll Past": "#B5452F"}
+
+
+def show_personas(panel):
+    t = tally(panel)
+    st.markdown(f"**{t['Book']} book · {t['Maybe']} maybe · {t['Scroll Past']} scroll past**")
+    cols = st.columns(len(panel.reactions))
+    for c, r in zip(cols, panel.reactions):
+        c.markdown(
+            f'<div class="ld-card"><b>{esc(r.persona)}</b>'
+            f'<div style="font-size:22px;font-weight:700;color:{VERDICT_STYLE.get(r.verdict, "#1B2A4A")}">'
+            f'{esc(r.verdict)}</div>'
+            + (f'<div>Why book: {esc(r.reason_to_book)}</div>' if r.reason_to_book else "")
+            + (f'<div>Blocker: {esc(r.blocker)}</div>' if r.blocker else "")
+            + f'<div style="margin-top:4px">First question: <i>{esc(r.first_question)}</i></div>'
+            f'<div style="margin-top:4px;color:#5A6170">Reacted to: {esc(r.trigger)}</div></div>',
+            unsafe_allow_html=True)
 
 
 IMPACT_STYLE = {"High": "#B5452F", "Medium": "#9A6B1F", "Low": "#5A6170"}
@@ -274,6 +294,16 @@ with tab_diag:
                         f'{c.impact} impact</span> · {c.effort} · {esc(c.area)}</div></div>',
                         unsafe_allow_html=True)
             st.caption(f"{len(chosen_fixes(cards))} fixes ticked. Ticked fixes go into the rewrite in step 6.")
+            st.divider()
+            st.subheader("Why guests scroll past")
+            st.caption("Three simulated guests see only what search shows: cover photo, title, first two lines "
+                       "and amenities. It's a simulation to spot blockers, not a booking forecast.")
+            if st.button("Simulate 3 guests"):
+                with st.spinner("Showing your listing to three guests..."):
+                    ss.personas = ai(lambda s: s.simulate_personas(
+                        guest_view(L, ss.photo_review, ss.insights, ss.market)))
+            if ss.personas:
+                show_personas(ss.personas)
             st.caption("Next: open **3 · Photo coach**, **4 · Market check** or **5 · Reviews**, or skip to **6 · Rewrite**.")
 
 # ---------------------------------------------------------------- 3. photo coach
@@ -411,7 +441,7 @@ with tab_rewrite:
         if a1.button("Write new draft", type="primary"):
             with st.spinner("Writing a new draft..."):
                 ss.rewrite = ai(lambda s: s.rewrite(L, D_rw, ss.extras, tone))
-                ss.new_diagnosis, ss.tone = None, tone
+                ss.new_diagnosis, ss.tone, ss.personas_after = None, tone, None
         if a2.button("Compare all 3 tones"):
             with st.spinner("Writing and scoring three drafts..."):
                 ss.compare = ai(lambda s: compare_tones(s, L, D_rw, ss.extras, TONES))
@@ -459,6 +489,18 @@ with tab_rewrite:
                 st.markdown("**What changed**")
                 for c in R.changes:
                     st.markdown(f"- {c}")
+            st.divider()
+            st.subheader("Would guests book it now?")
+            if st.button("Simulate the same 3 guests on the new draft"):
+                with st.spinner("Showing the new draft to three guests..."):
+                    ss.personas_after = ai(lambda s: s.simulate_personas(
+                        guest_view(R.to_listing(L), ss.photo_review, ss.insights, ss.market)))
+            if ss.personas_after:
+                if ss.personas:
+                    b, a = tally(ss.personas), tally(ss.personas_after)
+                    st.caption(f"Before: {b['Book']} book, {b['Scroll Past']} scroll past. "
+                               f"Now: {a['Book']} book, {a['Scroll Past']} scroll past. Simulated, not a forecast.")
+                show_personas(ss.personas_after)
             st.divider()
             st.subheader("Trust check")
             st.caption("The AI isn't allowed to make your listing sound better by making things up. "

@@ -344,3 +344,33 @@ def test_fix_first_ranking():
     assert len(pos) == len(cards)                       # no duplicate cards
     d = with_fixes(D, cards[:3])
     assert d.issues[0].startswith(cards[0].fix) and "evidence" in d.issues[0]
+
+
+def test_personas_demo_cite_only_what_guests_see():
+    from core.personas import PERSONAS, VERDICTS, guest_view, tally
+    from core.reviews import load_sample_reviews, split_reviews
+    L = load_sample()
+    D = svc.diagnose(L)
+    I = svc.mine_reviews(L, split_reviews(load_sample_reviews()))
+    P = svc.review_photos(L)
+    v = guest_view(L, P, I)
+    before = svc.simulate_personas(v)
+    assert [r.persona for r in before.reactions] == PERSONAS
+    assert all(r.verdict in VERDICTS and v.shows(r.trigger) for r in before.reactions)
+    family = before.reactions[0]
+    assert family.verdict == "Scroll Past" and "beach" in family.blocker
+    assert "slow" in before.reactions[1].blocker  # remote worker reacts to the review complaint, not an invention
+    after = svc.simulate_personas(guest_view(svc.rewrite(L, D, D.photo_extras, TONES[0]).to_listing(L), P, I))
+    assert tally(after)["Book"] > tally(before)["Book"]
+
+
+def test_personas_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
+    [b for b in at.button if b.label == "Simulate 3 guests"][0].click().run()
+    assert at.session_state.personas is not None
+    [b for b in at.button if b.label == "Write new draft"][0].click().run()
+    [b for b in at.button if b.label.startswith("Simulate the same 3 guests")][0].click().run()
+    assert at.session_state.personas_after is not None and not at.exception

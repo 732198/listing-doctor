@@ -10,7 +10,7 @@ You need Python 3.10 or newer ([python.org/downloads](https://www.python.org/dow
 
 ```bash
 python run.py setup   # once: creates .venv and installs everything (about 2 minutes)
-python run.py test    # runs the 26 tests
+python run.py test    # runs the 28 tests
 python run.py app     # opens the app at http://localhost:8501 (Ctrl+C to stop)
 ```
 

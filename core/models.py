@@ -176,3 +176,16 @@ class ReviewInsights(BaseModel):
     praise: list[ReviewTheme]
     complaints: list[ReviewTheme]
     listing_lines: list[str] = Field(default_factory=list)
+
+
+class PersonaReaction(BaseModel):
+    persona: str = Field(description="Family Weekend, Remote Worker or Couple Getaway")
+    verdict: str = Field(description="Book, Maybe or Scroll Past")
+    reason_to_book: str = Field(description="Top reason to book, from the shown listing only; empty if none")
+    blocker: str = Field(description="Top blocker; empty if none")
+    first_question: str
+    trigger: str = Field(description="The exact title, opening line or photo that caused the reaction")
+
+
+class PersonaPanel(BaseModel):
+    reactions: list[PersonaReaction]

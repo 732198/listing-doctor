@@ -15,9 +15,10 @@ import re
 
 from . import prompts
 from .market import competitors_text, keyword_gaps
+from .personas import demo_personas
 from .reviews import keyword_insights
 from .models import (Diagnosis, GuestReply, Listing, MarketReport, MarketRow, PhotoNote,
-                     PhotoReview, ReviewInsights, Rewrite, Scores)
+                     PersonaPanel, PhotoReview, ReviewInsights, Rewrite, Scores)
 
 DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 TONES = ["Warm and casual", "Polished and upscale", "Short and punchy"]
@@ -89,6 +90,20 @@ class GeminiService:
     def mine_reviews(self, listing: Listing, reviews: list[str]) -> ReviewInsights:
         prompt = prompts.REVIEWS.format(listing=listing.as_text(), reviews="\n".join(reviews))
         return self._json(prompt, ReviewInsights)
+
+    def simulate_personas(self, view) -> PersonaPanel:
+        from google.genai import types
+
+        prompt = prompts.PERSONAS.format(
+            title=view.title, opening=view.opening, amenities=", ".join(view.amenities) or "none",
+            cover=view.cover_caption or (view.cover.name if view.cover else "no photo"),
+            praise="; ".join(view.praise) or "no reviews given",
+            complaints="; ".join(view.complaints) or "no reviews given",
+            gaps="; ".join(view.gaps) or "not checked")
+        parts = [prompt]
+        if view.cover:
+            parts.append(types.Part.from_bytes(data=view.cover.data, mime_type=view.cover.mime_type))
+        return self._json(parts, PersonaPanel)
 
     def answer(self, listing: Listing, question: str) -> GuestReply:
         prompt = prompts.GUEST.format(
@@ -266,6 +281,10 @@ class DemoService:
     # -- reviews: keyword themes
     def mine_reviews(self, listing: Listing, reviews: list[str]) -> ReviewInsights:
         return keyword_insights(reviews)
+
+    # -- personas: rules over exactly what a guest sees
+    def simulate_personas(self, view) -> PersonaPanel:
+        return demo_personas(view)
 
     # -- answer: keyword retrieval over house facts
     def answer(self, listing: Listing, question: str) -> GuestReply:

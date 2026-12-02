@@ -96,3 +96,22 @@ LISTING
 
 REVIEWS (one per line)
 {reviews}"""
+
+PERSONAS = """Simulate three guests scrolling search results for a short-term rental. Each guest sees
+ONLY what is shown below (title, cover photo, first two description lines, amenities) plus what past
+guests praised and what competitors show. React as each guest:
+- Family Weekend (parents with kids, care about beds, space, beach and safety basics)
+- Remote Worker (needs reliable Wi-Fi and a place to work)
+- Couple Getaway (wants charm, walkability, a relaxing stay)
+For each: verdict (exactly Book, Maybe or Scroll Past), top reason to book, top blocker, the first
+question they'd ask the host, and the trigger: copy the exact title, opening line or "cover photo"
+that caused the reaction. React only to what is shown. Never invent walking distances, noise levels,
+cleanliness, policies or amenities. If something is missing, that is a blocker. Return JSON.
+
+TITLE: {title}
+OPENING LINES: {opening}
+AMENITIES: {amenities}
+COVER PHOTO: attached ({cover})
+WHAT PAST GUESTS PRAISED: {praise}
+WHAT PAST GUESTS COMPLAINED ABOUT: {complaints}
+WHAT COMPETITORS SHOW: {gaps}"""
