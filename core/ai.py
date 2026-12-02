@@ -124,7 +124,7 @@ SYNONYMS = {
     "beach": ["beach"], "bike": ["bikes"], "shower": ["shower"],
     "check": ["check-in", "check-out", "keypad"], "arrive": ["check-in", "keypad"],
     "key": ["keypad", "code"], "sleep": ["sleeps", "queen"], "bed": ["queen", "twins"],
-    "crib": ["pack-and-play"], "baby": ["pack-and-play"], "coffee": ["coffee"],
+    "tub": ["tub"], "crib": ["pack-and-play"], "baby": ["pack-and-play"], "coffee": ["coffee"],
     "smok": ["smoking"], "party": ["parties"], "time": ["4pm", "10am"],
 }
 

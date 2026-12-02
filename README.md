@@ -10,7 +10,7 @@ You need Python 3.10 or newer ([python.org/downloads](https://www.python.org/dow
 
 ```bash
 python run.py setup   # once: creates .venv and installs everything (about 2 minutes)
-python run.py test    # runs the 11 tests
+python run.py test    # runs the 14 tests
 python run.py app     # opens the app at http://localhost:8501 (Ctrl+C to stop)
 ```
 
@@ -42,3 +42,11 @@ GitHub runs the tests on every push (`.github/workflows/tests.yml`).
 ## Out of scope for the MVP
 
 Airbnb link import, host account connection and auto-publish; vector database / LlamaIndex RAG (one listing fits in a single prompt); saved history (SQLite); performance dashboard; pricing; other platforms.
+
+## Accounts and saved work (optional, Supabase)
+
+1. Create a Supabase project and run `docs/supabase.sql` in its SQL Editor.
+2. Add `SUPABASE_URL` and `SUPABASE_KEY` (the anon public key) to `.streamlit/secrets.toml`, or to the app's Secrets on Streamlit Cloud.
+3. Hosts can then sign in with email to save listings, keep a score history and keep the answers they teach the guest-reply assistant.
+
+Without these settings the app runs as before and saves nothing.

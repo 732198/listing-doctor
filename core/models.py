@@ -44,6 +44,14 @@ class Listing:
             photos=list(photos or []),
         )
 
+    def with_fact(self, answer: str) -> "Listing":
+        """Copy of the listing with one more house fact (a host answer to a flagged question)."""
+        answer = answer.strip()
+        if answer and not answer.endswith((".", "!", "?")):
+            answer += "."
+        facts = f"{self.house_facts} {answer}".strip() if answer else self.house_facts
+        return Listing(self.title, self.description, self.amenities, self.location, facts, self.photos)
+
     def as_text(self) -> str:
         """Plain-text view of the listing that goes into prompts."""
         return (

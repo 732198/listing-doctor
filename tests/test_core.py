@@ -114,3 +114,56 @@ def test_pasted_html_is_shown_as_text():
     at.run()
     shown = " ".join(m.value for m in at.markdown)
     assert "&lt;b&gt;Bold&lt;/b&gt;" in shown and "<b>Bold</b>" not in shown
+
+
+def test_taught_answer_is_used_next_time():
+    L = load_sample()
+    assert svc.answer(L, "Is there a hot tub?").answered_from_listing is False
+    L2 = L.with_fact("There is no hot tub, but the outdoor shower has hot water")
+    r = svc.answer(L2, "Is there a hot tub?")
+    assert r.answered_from_listing and "hot tub" in r.reply and L.house_facts in L2.house_facts
+
+
+def test_teach_flow_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label == "Is there a hot tub?"][0].click().run()
+    box = [t for t in at.text_input if t.label.startswith("Your answer")][0]
+    box.set_value("No hot tub, sorry")
+    [b for b in at.button if b.label == "Save answer"][0].click()
+    at.run()
+    assert "No hot tub, sorry." in at.session_state.listing.house_facts
+    assert 0 in at.session_state.taught and not at.exception
+
+
+class FakeQuery:
+    def __init__(self, log, table): self.log, self.table = log, table
+    def __getattr__(self, name):
+        def call(*a, **k):
+            self.log.append((self.table, name, a)); return self
+        return call
+    @property
+    def data(self): return []
+
+
+class FakeClient:
+    def __init__(self): self.log = []
+    def table(self, name): return FakeQuery(self.log, name)
+
+
+def test_store_writes_expected_rows():
+    from core.store import Store, get_store
+    assert get_store("", "") is None
+    c = FakeClient()
+    s = Store("u", "k", client=c)
+    L = load_sample()
+    d = svc.diagnose(L)
+    r = svc.rewrite(L, d, d.photo_extras, TONES[0])
+    s.save_listing(L)
+    s.save_report(L, d, r, svc.diagnose(r.to_listing(L)), TONES[0], "text")
+    s.add_fact(L.title, "Hot tub?", "No")
+    tables = [t for t, op, _ in c.log if op in ("upsert", "insert")]
+    assert tables == ["listings", "reports", "learned_facts"]
+    row = [a[0] for t, op, a in c.log if op == "insert" and t == "reports"][0]
+    assert row["score_after"] > row["score_before"] and "user_id" not in row

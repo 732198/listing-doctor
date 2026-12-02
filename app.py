@@ -11,6 +11,7 @@ import streamlit as st
 
 from core.ai import TONES, get_service
 from core.models import Listing, Photo, load_sample
+from core.store import get_store
 from core.report import build_report, compare_tones, score_changes, word_diff
 
 st.set_page_config(page_title="Listing Doctor", page_icon="🩺", layout="wide")
@@ -38,28 +39,34 @@ st.markdown(
 ss = st.session_state
 for key, default in {
     "listing": None, "diagnosis": None, "extras": [], "rewrite": None,
-    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None,
+    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(),
 }.items():
     ss.setdefault(key, default)
 
 
 def reset_results():
     ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = None
-    ss.extras, ss.chat = [], []
+    ss.extras, ss.chat, ss.taught = [], [], set()
 
 
-def secret_key() -> str:
+def secret(name: str) -> str:
     try:
-        return st.secrets.get("GEMINI_API_KEY", "")
+        return os.getenv(name) or st.secrets.get(name, "")
     except Exception:
-        return ""
+        return os.getenv(name, "")
+
+
+if ss.store is None:
+    ss.store = get_store(secret("SUPABASE_URL"), secret("SUPABASE_KEY")) or False
+store = ss.store or None
+signed_in = bool(store and store.user)
 
 
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
     st.markdown("### 🩺 Listing Doctor")
     st.caption("Diagnose, rewrite and answer guests for your short-term rental.")
-    key = os.getenv("GEMINI_API_KEY") or secret_key()
+    key = secret("GEMINI_API_KEY")
     typed = st.text_input("Gemini API key", type="password", value="", placeholder="optional")
     key = typed or key
     force_demo = st.toggle("Demo mode (offline)", value=not bool(key))
@@ -68,6 +75,33 @@ with st.sidebar:
         st.info("**Demo mode.** Rules and saved results stand in for Gemini. Add a key for live AI.")
     else:
         st.success(f"**Live AI:** {service.name} ({service.model})")
+    st.divider()
+    if store is None:
+        st.caption("Accounts are off (no Supabase settings). Nothing is saved.")
+    elif signed_in:
+        st.markdown(f"Signed in as **{esc(store.email)}**")
+        if st.button("Sign out", use_container_width=True):
+            store.sign_out()
+            st.rerun()
+    else:
+        with st.expander("Sign in to save your work"):
+            with st.form("auth"):
+                email = st.text_input("Email")
+                pw = st.text_input("Password", type="password")
+                c1, c2 = st.columns(2)
+                do_in = c1.form_submit_button("Sign in")
+                do_up = c2.form_submit_button("Create account")
+            if do_in or do_up:
+                try:
+                    if do_in:
+                        store.sign_in(email, pw)
+                        st.rerun()
+                    else:
+                        st.info(store.sign_up(email, pw))
+                        if store.user:
+                            st.rerun()
+                except Exception as e:
+                    st.error(f"Couldn't sign in: {e}")
     st.divider()
     if st.button("Start over", use_container_width=True):
         ss.listing = None
@@ -101,6 +135,14 @@ with tab_listing:
             ss.listing = load_sample()
             reset_results()
             st.rerun()
+        if signed_in:
+            saved = run(store.my_listings) or []
+            if saved:
+                pick = st.selectbox("Your saved listings", [x.title for x in saved])
+                if st.button("Load saved listing", use_container_width=True):
+                    ss.listing = next(x for x in saved if x.title == pick)
+                    reset_results()
+                    st.rerun()
         with st.expander("Or paste your own listing"):
             with st.form("paste"):
                 title = st.text_input("Title")
@@ -140,6 +182,9 @@ with tab_listing:
                 cols = st.columns(min(len(L.photos), 4))
                 for c, p in zip(cols * 4, L.photos):
                     c.image(p.data, use_container_width=True)
+            if signed_in and st.button("Save listing to my account"):
+                if run(store.save_listing, L) is None:
+                    st.success("Saved. Photos stay on this device only.")
             st.caption("Next: open **2 · Diagnose**.")
 
 # ---------------------------------------------------------------- 2. diagnose
@@ -250,10 +295,22 @@ with tab_rewrite:
                     )
                     st.markdown(f'<div class="ld-card" style="line-height:1.8">{html}</div>',
                                 unsafe_allow_html=True)
-                st.download_button(
-                    "Download before and after report (.txt)",
-                    build_report(L, D, R, nd, ss.tone or tone), file_name="listing-doctor-report.txt",
-                )
+                report = build_report(L, D, R, nd, ss.tone or tone)
+                d1, d2 = st.columns(2)
+                d1.download_button("Download before and after report (.txt)", report,
+                                   file_name="listing-doctor-report.txt")
+                if signed_in and d2.button("Save report to my history"):
+                    run(store.save_listing, L)
+                    if run(store.save_report, L, D, R, nd, ss.tone or tone, report) is None:
+                        st.success("Saved to your history.")
+                if signed_in:
+                    hist = run(store.history, L.title) or []
+                    if hist:
+                        st.markdown("**Score history for this listing**")
+                        st.line_chart(
+                            {"Before": [h["score_before"] for h in hist], "After": [h["score_after"] for h in hist]},
+                            height=180,
+                        )
             st.divider()
             fix = st.text_input("Need a change? Tell the AI",
                                 placeholder="Keep it casual and mention the 5-minute walk to the beach")
@@ -289,10 +346,25 @@ with tab_guest:
                 r = run(service.answer, L, asked)
             if r:
                 ss.chat.append((asked, r))
-        for q, r in reversed(ss.chat):
+        for i in reversed(range(len(ss.chat))):
+            q, r = ss.chat[i]
             with st.chat_message("user", avatar="🧳"):
                 st.write(q)
             with st.chat_message("assistant", avatar="🩺"):
                 st.write(r.reply)
-                if not r.answered_from_listing:
-                    st.caption("Not in your listing facts. Flagged for you to answer.")
+                if r.answered_from_listing:
+                    continue
+                if i in ss.taught:
+                    st.caption("You answered this. It's now in your house facts.")
+                    continue
+                st.caption("Not in your listing facts. Flagged for you to answer.")
+                with st.form(f"teach_{i}"):
+                    ans = st.text_input("Your answer (added to your house facts for next time)",
+                                        placeholder="No hot tub, but there's an outdoor shower.")
+                    if st.form_submit_button("Save answer") and ans.strip():
+                        ss.listing = L.with_fact(ans)
+                        ss.taught.add(i)
+                        if signed_in:
+                            run(store.add_fact, L.title, q, ans)
+                            run(store.save_listing, ss.listing)
+                        st.rerun()
