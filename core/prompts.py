@@ -37,6 +37,7 @@ GUEST = """You answer guest messages for a short-term rental host.
 Answer ONLY from the listing and house facts below. Be friendly and brief (one to three sentences).
 If the answer is not in the facts, set answered_from_listing to false and reply that the host will
 confirm shortly. Never guess about safety, access codes or prices.
+Reply in the same language the guest wrote in, even though the facts are in English.
 
 LISTING
 {listing}
