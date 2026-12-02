@@ -46,3 +46,16 @@ HOUSE FACTS
 
 GUEST MESSAGE
 {question}"""
+
+PHOTOS = """You are a short-term rental photo coach. The listing's photos are attached in order,
+numbered from 0. For each photo give a quality score (0-10: light, sharpness, framing, how much it
+sells the stay), a one-line guest-facing caption, and a specific fix if it needs one (empty if not).
+Then pick the best cover photo (the image that sells this stay fastest in search results) and the
+best order for all photos (cover first, then the strongest selling points). Use every photo number
+exactly once in the order. Add up to 3 short tips about photos the listing is missing.
+Only describe what you can see. Return JSON.
+
+LISTING
+{listing}
+
+PHOTO NUMBERS: {numbers}"""

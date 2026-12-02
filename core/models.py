@@ -115,3 +115,29 @@ class GuestReply(BaseModel):
     answered_from_listing: bool = Field(
         description="False if the facts did not contain the answer and the host must follow up"
     )
+
+
+class PhotoNote(BaseModel):
+    index: int = Field(description="Photo number, starting at 0")
+    score: float = Field(ge=0, le=10)
+    caption: str
+    fix: str = Field(default="", description="Specific improvement, empty if none")
+
+
+class PhotoReview(BaseModel):
+    cover: int = Field(description="Photo number to use as the cover")
+    order: list[int] = Field(description="Every photo number once, cover first")
+    photos: list[PhotoNote]
+    missing: list[str] = Field(default_factory=list, description="Shots the listing should add")
+
+    def clean_order(self, n: int) -> list[int]:
+        """Valid order for n photos: cover first, no repeats, any skipped photos appended."""
+        seen, out = set(), []
+        for i in [self.cover] + list(self.order) + list(range(n)):
+            if 0 <= i < n and i not in seen:
+                seen.add(i)
+                out.append(i)
+        return out
+
+    def note(self, i: int) -> PhotoNote | None:
+        return next((p for p in self.photos if p.index == i), None)

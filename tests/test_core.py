@@ -167,3 +167,23 @@ def test_store_writes_expected_rows():
     assert tables == ["listings", "reports", "learned_facts"]
     row = [a[0] for t, op, a in c.log if op == "insert" and t == "reports"][0]
     assert row["score_after"] > row["score_before"] and "user_id" not in row
+
+
+def test_photo_review_demo_and_clean_order():
+    from core.models import PhotoReview
+    L = load_sample()
+    P = svc.review_photos(L)
+    order = P.clean_order(len(L.photos))
+    assert sorted(order) == list(range(4)) and L.photos[order[0]].name == "03_backyard"
+    assert P.note(order[-1]).fix and P.missing
+    bad = PhotoReview(cover=2, order=[2, 2, 9, 0], photos=[])  # model output with a repeat and a bad index
+    assert bad.clean_order(4) == [2, 0, 1, 3]
+
+
+def test_photo_coach_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label == "Review my photos"][0].click().run()
+    assert at.session_state.photo_review is not None and not at.exception
+    assert any("Cover" in m.value for m in at.markdown)

@@ -14,7 +14,7 @@ import os
 import re
 
 from . import prompts
-from .models import Diagnosis, GuestReply, Listing, Rewrite, Scores
+from .models import Diagnosis, GuestReply, Listing, PhotoNote, PhotoReview, Rewrite, Scores
 
 DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 TONES = ["Warm and casual", "Polished and upscale", "Short and punchy"]
@@ -67,6 +67,16 @@ class GeminiService:
         )
         return self._json(prompt, Rewrite)
 
+    def review_photos(self, listing: Listing) -> PhotoReview:
+        from google.genai import types
+
+        prompt = prompts.PHOTOS.format(listing=listing.as_text(),
+                                       numbers=", ".join(str(i) for i in range(len(listing.photos))))
+        parts = [prompt] + [
+            types.Part.from_bytes(data=p.data, mime_type=p.mime_type) for p in listing.photos
+        ]
+        return self._json(parts, PhotoReview)
+
     def answer(self, listing: Listing, question: str) -> GuestReply:
         prompt = prompts.GUEST.format(
             listing=listing.as_text(), facts=listing.house_facts or "none", question=question
@@ -85,6 +95,19 @@ SAMPLE_PHOTO_FINDINGS = {
     "03_backyard": ["Outdoor shower", "Beach chairs"],
     "04_garage": ["Two bikes"],
 }
+
+# Stand-in photo notes for the bundled sample (offline demo of the photo coach)
+SAMPLE_PHOTO_NOTES = {
+    "01_living": (6.5, "Bright living room with seating for six", "Shoot in daylight with the lamps on to warm it up"),
+    "02_bedroom": (5.5, "Queen bedroom with fresh linens", "Step back to the doorway so the whole room fits"),
+    "03_backyard": (8.5, "Backyard with outdoor shower and beach chairs", ""),
+    "04_garage": (4.0, "Two bikes ready for the ride to town", "Move the bikes outside; garages read as clutter"),
+}
+SAMPLE_MISSING_SHOTS = [
+    "The walk to Easton's Beach, the listing's biggest selling point",
+    "The kitchen, since the description promises a full one",
+    "The front of the house so guests can spot it on arrival",
+]
 
 SAMPLE_REWRITES = {
     "Warm and casual": (
@@ -206,6 +229,17 @@ class DemoService:
         if instruction:
             changes.append("Demo mode: free-text changes are applied when a Gemini key is set")
         return Rewrite(title=title, description=desc, amenities=amenities, changes=changes)
+
+    # -- photos: canned notes for the sample photos, neutral notes otherwise
+    def review_photos(self, listing: Listing) -> PhotoReview:
+        notes = []
+        for i, p in enumerate(listing.photos):
+            score, caption, fix = SAMPLE_PHOTO_NOTES.get(
+                p.name, (6.0, "Photo of the home", "Photo coaching for your own photos needs a Gemini key"))
+            notes.append(PhotoNote(index=i, score=score, caption=caption, fix=fix))
+        order = sorted(range(len(notes)), key=lambda i: -notes[i].score)
+        missing = SAMPLE_MISSING_SHOTS if listing.photos and listing.photos[0].name in SAMPLE_PHOTO_NOTES else []
+        return PhotoReview(cover=order[0] if order else 0, order=order, photos=notes, missing=missing)
 
     # -- answer: keyword retrieval over house facts
     def answer(self, listing: Listing, question: str) -> GuestReply:

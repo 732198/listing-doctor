@@ -39,13 +39,13 @@ st.markdown(
 ss = st.session_state
 for key, default in {
     "listing": None, "diagnosis": None, "extras": [], "rewrite": None,
-    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(),
+    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None,
 }.items():
     ss.setdefault(key, default)
 
 
 def reset_results():
-    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = None
+    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = None
     ss.extras, ss.chat, ss.taught = [], [], set()
 
 
@@ -122,8 +122,8 @@ def run(fn, *args, **kwargs):
 st.markdown('<div class="ld-label">Listing Doctor</div>', unsafe_allow_html=True)
 st.title("Fix your listing in minutes")
 
-tab_listing, tab_diag, tab_rewrite, tab_guest = st.tabs(
-    ["1 · Your listing", "2 · Diagnose", "3 · Rewrite", "4 · Guest replies"]
+tab_listing, tab_diag, tab_photos, tab_rewrite, tab_guest = st.tabs(
+    ["1 · Your listing", "2 · Diagnose", "3 · Photo coach", "4 · Rewrite", "5 · Guest replies"]
 )
 
 # ---------------------------------------------------------------- 1. listing
@@ -221,9 +221,43 @@ with tab_diag:
                     ss.extras = [e for e in D.photo_extras if st.checkbox(e, value=e in ss.extras, key=f"x_{e}")]
                 elif L.photos and service.is_demo:
                     st.caption("Photo scan of your own photos needs a Gemini key.")
-            st.caption("Next: open **3 · Rewrite**.")
+            st.caption("Next: open **3 · Photo coach**, or skip to **4 · Rewrite**.")
 
-# ---------------------------------------------------------------- 3. rewrite
+# ---------------------------------------------------------------- 3. photo coach
+with tab_photos:
+    L = ss.listing
+    if L is None:
+        st.info("Load a listing in step 1 first.")
+    elif not L.photos:
+        st.info("This listing has no photos. Add some in step 1 to get a cover pick, order and fixes.")
+    else:
+        if st.button("Review my photos", type="primary"):
+            with st.spinner("Looking at every photo..."):
+                ss.photo_review = run(service.review_photos, L)
+        P = ss.photo_review
+        if P:
+            order = P.clean_order(len(L.photos))
+            st.markdown("**Suggested order.** The first photo is your cover: it's what guests see in search.")
+            cols = st.columns(min(len(order), 4))
+            for pos, i in enumerate(order):
+                n = P.note(i)
+                with cols[pos % len(cols)]:
+                    st.image(L.photos[i].data, use_container_width=True)
+                    label = "Cover" if pos == 0 else f"Photo {pos + 1}"
+                    st.markdown(f"**{label}** · {n.score:g}/10" if n else f"**{label}**")
+                    if n:
+                        st.caption(n.caption)
+                        if n.fix:
+                            st.markdown(f'<div class="ld-issue">{esc(n.fix)}</div>', unsafe_allow_html=True)
+            if order != list(range(len(L.photos))):
+                st.caption("Reorder your photos on Airbnb to match. The cover is the one that matters most.")
+            if P.missing:
+                st.markdown("**Photos to add**")
+                for m in P.missing:
+                    st.markdown(f"- {m}")
+        st.caption("Next: open **4 · Rewrite**.")
+
+# ---------------------------------------------------------------- 4. rewrite
 with tab_rewrite:
     L, D = ss.listing, ss.diagnosis
     if D is None:
@@ -323,7 +357,7 @@ with tab_rewrite:
             b2.download_button("Download listing (.txt)", R.as_download_text(), file_name="listing.txt")
             st.caption("Copy into Airbnb's listing editor. Direct publishing is out of scope for the MVP.")
 
-# ---------------------------------------------------------------- 4. guest replies
+# ---------------------------------------------------------------- 5. guest replies
 with tab_guest:
     L = ss.listing
     if L is None:
