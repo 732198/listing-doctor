@@ -47,3 +47,7 @@ create policy "own reports" on public.reports for all
   using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "own facts" on public.learned_facts for all
   using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Newer Supabase projects do not grant table access automatically.
+-- Signed-in hosts get access; the policies above still limit them to their own rows.
+grant select, insert, update, delete on public.listings, public.reports, public.learned_facts to authenticated;
