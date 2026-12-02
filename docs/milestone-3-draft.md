@@ -110,3 +110,7 @@ Cut to protect the Dec 3 deadline: P1 items (seasonal refresh, A/B test planner,
 - Deployed app (listing-doctor.streamlit.app): live Diagnose on the sample scored 3.3 / 10 with photo-scan flags (run by Charles).
 - Gemini free tier allows 20 requests per model per day; a full sample run uses about 10. The quota error named `gemini-3.6-flash`, so Google appears to serve 3.5 requests with 3.6.
 - Not yet verified live: guest replies in other languages, market check, review mining.
+
+## Screenshots (demo mode, captured Dec 1, 2026)
+
+In `docs/screenshots/`, one per step: `1-your-listing`, `2-diagnose-fix-first-personas`, `2b-fix-first-with-all-evidence`, `3-photo-coach`, `4-market-check`, `5-reviews`, `6-rewrite-personas-trust`, `7-guest-replies`, `8-publish-pack`. They show demo-mode results (rules, not Gemini); live screenshots are still to be taken once the Gemini quota allows.
