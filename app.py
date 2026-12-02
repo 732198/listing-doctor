@@ -16,6 +16,8 @@ from core.market import load_sample_competitors, parse_competitor
 from core.photos import missing_shots, order_strips, retakes, shot_list_text, story_order
 from core.trust import CONFIRM, SUPPORTED, apply_safer, check_rewrite, guard_reply
 from core.personas import guest_view, tally
+from core.ai import DemoService
+from core.publish import house_manual, publish_pack, reply_bank
 from core.fixfirst import build_cards, with_fixes
 from core.reviews import load_sample_reviews, split_reviews
 from core.report import build_report, compare_tones, score_changes, word_diff
@@ -175,9 +177,9 @@ def run(fn, *args, **kwargs):
 st.markdown('<div class="ld-label">Listing Doctor</div>', unsafe_allow_html=True)
 st.title("Fix your listing in minutes")
 
-tab_listing, tab_diag, tab_photos, tab_market, tab_reviews, tab_rewrite, tab_guest = st.tabs(
+tab_listing, tab_diag, tab_photos, tab_market, tab_reviews, tab_rewrite, tab_guest, tab_publish = st.tabs(
     ["1 · Your listing", "2 · Diagnose", "3 · Photo coach", "4 · Market check", "5 · Reviews",
-     "6 · Rewrite", "7 · Guest replies"]
+     "6 · Rewrite", "7 · Guest replies", "8 · Publish pack"]
 )
 
 # ---------------------------------------------------------------- 1. listing
@@ -616,3 +618,51 @@ with tab_guest:
                             run(store.add_fact, L.title, q, ans)
                             run(store.save_listing, ss.listing)
                         st.rerun()
+
+# ---------------------------------------------------------------- 8. publish pack
+with tab_publish:
+    L = ss.listing
+    if L is None:
+        st.info("Load a listing in step 1 first.")
+    else:
+        R = ss.rewrite
+        st.caption("Everything you need to update your listing and welcome guests, ready to paste and print. "
+                   "Built only from what you gave; anything missing is marked for you to add.")
+        if R is None:
+            st.warning("No new draft yet. The pack uses your original text until you write one in step 6.")
+        names = [p.name for p in L.photos]
+        order = [names[i] for i in story_order(L, ss.photo_review)] if ss.photo_review else names
+        fixes = [c.fix for c in chosen_fixes(fix_cards())] if ss.diagnosis else []
+        complaints = [t.quote for t in ss.insights.complaints] if ss.insights else []
+        open_claims = ([c.claim for c in check_rewrite(R, L, ss.confirmed_claims, ss.extras, complaints)
+                        if c.status != SUPPORTED] if R else [])
+        bank = reply_bank(L, ss.chat, DemoService().answer)
+        if open_claims:
+            st.warning(f"{len(open_claims)} claim(s) still need your confirmation in step 6: " + ", ".join(open_claims))
+        st.markdown("**Title**")
+        st.code(R.title if R else L.title, language=None)
+        st.markdown("**Description**")
+        st.code(R.description if R else L.description, language=None, wrap_lines=True)
+        st.markdown("**Amenities**")
+        st.code(", ".join(R.amenities if R else L.amenities), language=None, wrap_lines=True)
+        c1, c2 = st.columns(2, gap="large")
+        with c1:
+            st.markdown("**Photo order** (first is your cover)")
+            for k, n in enumerate(order):
+                st.checkbox(f"{k + 1}. {n}", key=f"pub_photo_{k}")
+            st.markdown("**Top fixes**")
+            for k, f in enumerate(fixes[:3]):
+                st.checkbox(f, key=f"pub_fix_{k}")
+            if not fixes:
+                st.caption("Run Diagnose in step 2 to choose fixes.")
+        with c2:
+            with st.expander(f"Guest reply bank ({len(bank)})", expanded=True):
+                for q, a in bank:
+                    st.markdown(f"**{esc(q)}**  \n{esc(a)}")
+        manual = house_manual(L)
+        with st.expander("Printable house manual"):
+            st.text(manual)
+        pack = publish_pack(L, R, order, fixes, bank, open_claims)
+        d1, d2 = st.columns(2)
+        d1.download_button("Download publish pack (.txt)", pack, file_name="publish-pack.txt", type="primary")
+        d2.download_button("Download house manual (.txt)", manual, file_name="house-manual.txt")

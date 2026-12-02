@@ -374,3 +374,35 @@ def test_personas_in_app():
     [b for b in at.button if b.label == "Write new draft"][0].click().run()
     [b for b in at.button if b.label.startswith("Simulate the same 3 guests")][0].click().run()
     assert at.session_state.personas_after is not None and not at.exception
+
+
+def test_publish_pack_and_house_manual():
+    from core.publish import house_manual, publish_pack, reply_bank
+    L = load_sample()
+    D = svc.diagnose(L)
+    R = svc.rewrite(L, D, D.photo_extras, TONES[0])
+    bank = reply_bank(L, [], svc.answer)
+    assert ("Is there parking?", "Yes! Free parking for two cars in the driveway.") in bank
+    pack = publish_pack(L, R, ["03_backyard", "01_living"], ["Fix the title", "Fix the cover", "List extras", "x"],
+                        bank, ["5-minute walk"])
+    for part in ("TITLE", R.title, "DESCRIPTION", "AMENITIES", "Outdoor shower", "PHOTO ORDER", "1. 03_backyard",
+                 "TOP FIXES", "GUEST REPLY BANK", "HOUSE MANUAL", "CHECK BEFORE PUBLISHING"):
+        assert part in pack, part
+    assert "[ ] x" not in pack  # only the top 3 fixes
+    manual = house_manual(L)
+    assert "Free parking for two cars" in manual and "keypad" in manual
+    assert "[Host to add: your phone number" in manual  # emergency contact is never invented
+    bare = house_manual(Listing("Tiny Studio", "A studio.", [], house_facts="No smoking."))
+    assert "No smoking." in bare and bare.count("[Host to add:") >= 5  # check-in, parking, wifi, checkout, local, emergency
+
+
+def test_publish_tab_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
+    [b for b in at.button if b.label == "Write new draft"][0].click().run()
+    labels = [b.label for b in at.get("download_button")]
+    assert "Download publish pack (.txt)" in labels and "Download house manual (.txt)" in labels
+    assert any("need your confirmation" in w.value for w in at.warning)
+    assert not at.exception
