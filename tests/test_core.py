@@ -186,7 +186,8 @@ def test_photo_coach_in_app():
     [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
     [b for b in at.button if b.label == "Review my photos"][0].click().run()
     assert at.session_state.photo_review is not None and not at.exception
-    assert any("Cover" in m.value for m in at.markdown)
+    assert any(c.value.startswith("1. cover") for c in at.caption)
+    assert any(b.label.startswith("Download shot list") for b in at.get("download_button"))
 
 
 def test_market_check_demo():
@@ -266,3 +267,22 @@ def test_app_falls_back_when_quota_is_used_up(monkeypatch):
     [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
     assert at.session_state.diagnosis is not None and not at.exception
     assert any("quota" in w.value for w in at.warning)
+
+
+def test_photo_storyboard():
+    from core.models import Photo, PhotoNote, PhotoReview
+    from core.photos import missing_shots, order_strips, retakes, shot_list_text, story_order
+    L = load_sample()
+    P = svc.review_photos(L)
+    order = story_order(L, P)
+    assert sorted(order) == list(range(4)) and L.photos[order[0]].name == "03_backyard"
+    before, after = order_strips(L, P)
+    assert after[0].slot == "cover" and [c.slot for c in after[1:3]] == ["living space", "sleep"]
+    shots = [s for s, _ in missing_shots(L, P)]
+    assert "Arrival" in shots and "Kitchen" in shots and any("Workspace" in s for s in shots)
+    assert {L.photos[i].name for i, _, _ in retakes(L, P)} == {"02_bedroom", "04_garage"}
+    assert "RETAKE" in shot_list_text(L, P)
+    # a bad model answer (repeat, out of range, missing photo) still yields every photo once
+    bad = PhotoReview(cover=1, order=[1, 1, 7], photos=[PhotoNote(index=0, score=5, caption="x")])
+    L2 = Listing("t", "d", [], photos=[Photo(f"p{i}", b"") for i in range(3)])
+    assert sorted(story_order(L2, bad)) == [0, 1, 2] and story_order(L2, bad)[0] == 1

@@ -13,6 +13,7 @@ from core.ai import TONES, get_service, with_fallback
 from core.models import Listing, Photo, load_sample
 from core.store import get_store
 from core.market import load_sample_competitors, parse_competitor, with_market_gaps
+from core.photos import missing_shots, order_strips, retakes, shot_list_text, story_order
 from core.reviews import load_sample_reviews, split_reviews, with_review_praise
 from core.report import build_report, compare_tones, score_changes, word_diff
 
@@ -253,25 +254,35 @@ with tab_photos:
                 ss.photo_review = ai(lambda s: s.review_photos(L))
         P = ss.photo_review
         if P:
-            order = P.clean_order(len(L.photos))
-            st.markdown("**Suggested order.** The first photo is your cover: it's what guests see in search.")
-            cols = st.columns(min(len(order), 4))
-            for pos, i in enumerate(order):
-                n = P.note(i)
-                with cols[pos % len(cols)]:
-                    st.image(L.photos[i].data, use_container_width=True)
-                    label = "Cover" if pos == 0 else f"Photo {pos + 1}"
-                    st.markdown(f"**{label}** · {n.score:g}/10" if n else f"**{label}**")
-                    if n:
-                        st.caption(n.caption)
-                        if n.fix:
-                            st.markdown(f'<div class="ld-issue">{esc(n.fix)}</div>', unsafe_allow_html=True)
-            if order != list(range(len(L.photos))):
-                st.caption("Reorder your photos on Airbnb to match. The cover is the one that matters most.")
-            if P.missing:
-                st.markdown("**Photos to add**")
-                for m in P.missing:
-                    st.markdown(f"- {m}")
+            names = [p.name for p in L.photos]
+            before, after = order_strips(L, P)
+            st.markdown("**Your first five photos, before and after.** The new order tells a story; the first is your cover.")
+            for label, strip in (("Before", before), ("After", after)):
+                st.caption(label)
+                cols = st.columns(5)
+                for c, cell in zip(cols, strip):
+                    n = P.note(cell.photo)
+                    c.image(L.photos[cell.photo].data, use_container_width=True)
+                    c.caption(f"{cell.position}. {cell.slot}" + (f" · {n.score:g}/10" if n else ""))
+                for c in cols[len(strip):]:
+                    c.markdown('<div class="ld-issue">Missing shot</div>', unsafe_allow_html=True)
+            st.caption("Photo scores are AI estimates, not measurements.")
+            r1, r2 = st.columns(2, gap="large")
+            with r1:
+                st.markdown("**Retake these**")
+                rt = retakes(L, P)
+                for i, fix, how in rt:
+                    st.markdown(f'<div class="ld-issue"><b>{esc(names[i])}</b>: {esc(fix)}'
+                                f'<div style="margin-top:4px">How: {esc(how)}</div></div>', unsafe_allow_html=True)
+                if not rt:
+                    st.markdown("No weak shots.")
+            with r2:
+                st.markdown("**Add these shots**")
+                for shot, how in missing_shots(L, P):
+                    st.markdown(f'<div class="ld-card"><b>{esc(shot)}</b>'
+                                f'<div style="color:#5A6170;margin-top:4px">{esc(how)}</div></div>',
+                                unsafe_allow_html=True)
+            st.download_button("Download shot list (.txt)", shot_list_text(L, P), file_name="shot-list.txt")
         st.caption("Next: open **4 · Market check**.")
 
 # ---------------------------------------------------------------- 4. market check
