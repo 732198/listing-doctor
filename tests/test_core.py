@@ -406,3 +406,20 @@ def test_publish_tab_in_app():
     assert "Download publish pack (.txt)" in labels and "Download house manual (.txt)" in labels
     assert any("need your confirmation" in w.value for w in at.warning)
     assert not at.exception
+
+
+def test_all_new_features_work_when_quota_is_used_up(monkeypatch):
+    import core.ai
+    monkeypatch.setattr(core.ai, "get_service", lambda key, force_demo=False: QuotaExhausted())
+    at = AppTest.from_file("../app.py", default_timeout=60).run()
+    click = lambda label: [b for b in at.button if b.label.startswith(label)][0].click().run()
+    click("Use sample")
+    for label in ("Diagnose my listing", "Review my photos", "Simulate 3 guests", "Write new draft",
+                  "Simulate the same 3 guests"):
+        click(label)
+        assert not at.exception, label
+    ss = at.session_state
+    assert ss.diagnosis and ss.photo_review and ss.personas and ss.rewrite and ss.personas_after
+    assert any("demo-mode result" in w.value for w in at.warning)
+    assert any(c.label.startswith("I confirm") for c in at.checkbox)                     # trust check rendered
+    assert "Download publish pack (.txt)" in [b.label for b in at.get("download_button")]  # publish pack rendered
