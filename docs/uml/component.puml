@@ -1,38 +1,47 @@
 @startuml component
+title Listing Doctor components
 skinparam componentStyle uml2
 package "Listing Doctor (Python)" {
-  [Streamlit UI\n(app.py)] as UI
+  [Streamlit UI\n(app.py, 8 steps)] as UI
   package "App Core (core/)" {
     [Listing models and schemas\n(models.py)] as Models
     [Prompts and rubric\n(prompts.py)] as Prompts
-    [Report and tone comparison\n(report.py)] as Report
-    [Market check\n(market.py)] as Market
-    [Account store\n(store.py)] as Store
-    [Review mining\n(reviews.py)] as Reviews
     interface "AI service" as IAI
     [GeminiService\n(ai.py)] as Gemini
-    [DemoService\n(offline fallback, ai.py)] as Demo
+    [DemoService\n(rules fallback, ai.py)] as Demo
+    [Account store\n(store.py)] as Store
+    [Persona simulator\n(personas.py)] as Personas
+    package "Rules engines (no AI calls)" {
+      [Fix-first board\n(fixfirst.py)] as Fix
+      [Trust guardrail\n(trust.py)] as Trust
+      [Photo storyboard\n(photos.py)] as Photos
+      [Publish pack\n(publish.py)] as Publish
+      [Report and tones\n(report.py)] as Report
+      [Market check\n(market.py)] as Market
+      [Review mining\n(reviews.py)] as Reviews
+    }
   }
-  artifact "sample listing, photos,\nsample competitors, reviews (data/)" as Data
+  artifact "sample listing, photos,\ncompetitors, reviews (data/)" as Data
 }
 component "Gemini API\n(gemini-3.5-flash, text + vision)" as GAPI <<external>>
 component "Supabase\n(Auth + Postgres, row level security)" as SB <<external>>
-UI ..> IAI : <<use>> diagnose, rewrite, review_photos,\ncompare_market, mine_reviews, answer
+UI ..> IAI : <<use>>
 IAI -- Gemini
 IAI -- Demo
-UI ..> Models : <<use>>
+UI ..> Fix : <<use>>
+UI ..> Trust : <<use>>
+UI ..> Photos : <<use>>
+UI ..> Publish : <<use>>
 UI ..> Report : <<use>>
-UI ..> Market : <<use>>
+UI ..> Personas : <<use>>
 UI ..> Store : <<use>>
-UI ..> Reviews : <<use>>
-Demo ..> Reviews : <<use>>
 Report ..> IAI : <<use>>
-Gemini ..> Prompts : <<use>>
+Demo ..> Personas : <<use>>
 Demo ..> Market : <<use>>
-Gemini ..> Market : <<use>>
+Demo ..> Reviews : <<use>>
+Personas ..> Trust : <<use>>
+Gemini ..> Prompts : <<use>>
 Models ..> Data : loads
-Market ..> Data : loads
-Reviews ..> Data : loads
 Gemini --> GAPI : HTTPS
 Store --> SB : HTTPS
 @enduml

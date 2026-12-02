@@ -1,0 +1,31 @@
+@startuml use-case-guest
+title Listing Doctor use cases (2 of 2): accounts and guest communication
+left to right direction
+skinparam packageStyle rectangle
+actor Host
+rectangle "Listing Doctor: accounts and guest communication" {
+  usecase "Draft guest reply" as UC5
+  usecase "Check reply claims" as UC5c
+  usecase "Flag question for host" as UC5a
+  usecase "Teach answer" as UC5b
+  usecase "Use saved reply bank" as UC16
+  usecase "Save work and view history" as UC8
+  usecase "Sign in" as UC9
+}
+actor "Gemini AI service" as Gemini <<system>>
+actor "Supabase" as Supa <<system>>
+Host -- UC5
+Host -- UC16
+Host -- UC8
+UC5 ..> UC5c : <<include>>
+UC5a ..> UC5 : <<extend>>
+UC5b ..> UC5a : <<extend>>
+UC8 ..> UC9 : <<include>>
+UC5 -- Gemini
+UC8 -- Supa
+UC9 -- Supa
+note bottom of UC5
+  The host pastes the guest's message.
+  Guests do not use the app directly.
+end note
+@enduml

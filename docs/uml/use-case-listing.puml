@@ -1,0 +1,47 @@
+@startuml use-case-listing
+title Listing Doctor use cases (1 of 2): listing improvement
+left to right direction
+skinparam packageStyle rectangle
+actor Host
+rectangle "Listing Doctor: listing improvement" {
+  usecase "Load listing" as UC1
+  usecase "Diagnose listing" as UC2
+  usecase "Scan photos for unlisted extras" as UC2a
+  usecase "View fix priorities" as UC11
+  usecase "Simulate guest personas" as UC12
+  usecase "Review photos and shot list" as UC6
+  usecase "Compare with market" as UC7
+  usecase "Analyze guest reviews" as UC10
+  usecase "Rewrite listing" as UC3
+  usecase "Compare tones" as UC3b
+  usecase "Refine draft" as UC3a
+  usecase "Check claim trust" as UC13
+  usecase "Export publish pack" as UC14
+  usecase "Generate house manual" as UC15
+}
+actor "Gemini AI service" as Gemini <<system>>
+Host -- UC1
+Host -- UC2
+Host -- UC11
+Host -- UC12
+Host -- UC6
+Host -- UC7
+Host -- UC10
+Host -- UC3
+Host -- UC14
+UC2 ..> UC2a : <<include>>
+UC3b ..> UC3 : <<extend>>
+UC3a ..> UC3 : <<extend>>
+UC3 ..> UC13 : <<include>>
+UC14 ..> UC15 : <<include>>
+UC2 -- Gemini
+UC12 -- Gemini
+UC6 -- Gemini
+UC7 -- Gemini
+UC10 -- Gemini
+UC3 -- Gemini
+note right of UC11
+  Rules only: ranks findings from
+  every step by impact and evidence.
+end note
+@enduml

@@ -1,14 +1,20 @@
 @startuml activity
+title Listing flow: prove, fix, publish
 start
 :Load listing (sample, saved listing, or paste text and photos);
 :Diagnose: score listing and scan photos;
 :Confirm extras seen in photos;
+:Review Fix-first cards and tick fixes;
+if () then ([wants guest view])
+  :Simulate 3 guest personas;
+else ([skip])
+endif
 if () then ([wants photo advice])
-  :Review photos: cover, order, fixes;
+  :Review photos: story order, retakes, shot list;
 else ([skip])
 endif
 if () then ([has competitor listings])
-  :Compare with market: rank, gaps, advantages;
+  :Compare with market: rank, gaps;
 else ([skip])
 endif
 if () then ([has past reviews])
@@ -20,13 +26,13 @@ if () then ([compare tones])
   :Write and score a draft per tone;
   :Pick one draft;
 else ([single tone])
-  :Generate rewrite;
+  :Generate rewrite from ticked fixes;
 endif
 repeat
-  :Review draft, score changes and word changes;
-  backward :Enter change request and refine draft;
+  :Review draft, score changes and trust check;
+  backward :Confirm claims, apply safer wording or refine draft;
 repeat while () is ([needs change]) not ([approved])
-:Download listing and report (.txt);
+:Export publish pack and house manual;
 if () then ([signed in])
   :Save listing and report to history;
 else ([else])

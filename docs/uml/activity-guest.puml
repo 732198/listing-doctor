@@ -1,9 +1,15 @@
 @startuml activity-guest
+title Guest reply flow
 start
 :Host enters guest question;
 :Match question against listing and house facts;
 if () then ([answer in facts])
   :Draft reply from facts in the guest's language;
+  if () then ([reply promises something facts don't back])
+    :Replace with holding reply;
+    :Flag claim for host;
+  else ([claims backed])
+  endif
 else ([else])
   :Draft holding reply;
   :Flag question for host;
