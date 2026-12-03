@@ -18,6 +18,8 @@ rectangle "Listing Doctor: listing improvement" {
   usecase "Check claim trust" as UC13
   usecase "Export publish pack" as UC14
   usecase "Generate house manual" as UC15
+  usecase "Write seasonal versions" as UC17
+  usecase "Plan A/B test" as UC18
 }
 actor "Gemini AI service" as Gemini <<system>>
 Host -- UC1
@@ -29,17 +31,21 @@ Host -- UC7
 Host -- UC10
 Host -- UC3
 Host -- UC14
+Host -- UC17
+Host -- UC18
 UC2 ..> UC2a : <<include>>
 UC3b ..> UC3 : <<extend>>
 UC3a ..> UC3 : <<extend>>
 UC3 ..> UC13 : <<include>>
 UC14 ..> UC15 : <<include>>
+UC17 ..> UC13 : <<include>>
 UC2 -- Gemini
 UC12 -- Gemini
 UC6 -- Gemini
 UC7 -- Gemini
 UC10 -- Gemini
 UC3 -- Gemini
+UC17 -- Gemini
 note right of UC11
   Rules only: ranks findings from
   every step by impact and evidence.

@@ -134,3 +134,13 @@ COVER PHOTO: attached ({cover})
 WHAT PAST GUESTS PRAISED: {praise}
 WHAT PAST GUESTS COMPLAINED ABOUT: {complaints}
 WHAT COMPETITORS SHOW: {gaps}"""
+
+SEASONAL = """Write three seasonal versions of this rental's title and opening line: Summer, Fall and
+Off-season. Use ONLY facts from the listing and house facts below. Do not invent events, festivals,
+distances, prices or amenities. Titles under 50 characters; openings one or two sentences. Return JSON.
+
+LISTING
+{listing}
+
+HOUSE FACTS
+{facts}"""

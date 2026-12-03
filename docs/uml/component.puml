@@ -19,6 +19,8 @@ package "Listing Doctor (Python)" {
       [Report and tones\n(report.py)] as Report
       [Market check\n(market.py)] as Market
       [Review mining\n(reviews.py)] as Reviews
+      [Seasonal and A/B plans\n(variants.py)] as Variants
+      [PDF export\n(pdf.py)] as Pdf
     }
   }
   artifact "sample listing, photos,\ncompetitors, reviews (data/)" as Data
@@ -35,6 +37,9 @@ UI ..> Publish : <<use>>
 UI ..> Report : <<use>>
 UI ..> Personas : <<use>>
 UI ..> Store : <<use>>
+UI ..> Variants : <<use>>
+UI ..> Pdf : <<use>>
+Demo ..> Variants : <<use>>
 Report ..> IAI : <<use>>
 Demo ..> Personas : <<use>>
 Demo ..> Market : <<use>>

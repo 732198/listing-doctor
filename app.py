@@ -28,7 +28,9 @@ from core.report import build_report, score_changes, word_diff
 from core.reviews import load_sample_reviews, split_reviews
 from core.searchcard import search_card, title_issues
 from core.store import get_store
-from core.trust import CONFIRM, SUPPORTED, guard_reply, trusted_rewrite
+from core.pdf import text_to_pdf
+from core.trust import CONFIRM, SUPPORTED, check_claims, clarity_check, guard_reply, trusted_rewrite
+from core.variants import ab_result, plan_ab
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 VALUE_PROP = ("Find the three fixes that win bookings, and keep every word true before guests, "
@@ -117,7 +119,7 @@ RESULT_DEFAULTS = {
     "personas": None, "photo_review": None, "market": None, "insights": None,
     "drafts": {}, "tone": None, "raw_rewrite": None, "rewrite": None, "checks": [], "new_diagnosis": None,
     "personas_after": None, "draft_sig": None, "confirmed_claims": set(), "confirmed_labels": {},
-    "chat": [], "taught": set(), "reply_flags": {},
+    "chat": [], "taught": set(), "reply_flags": {}, "seasonal": None, "seasonal_src": None,
 }
 for k, v in {**RESULT_DEFAULTS, "step": 0, "nav_nonce": 0, "show_form": False, "store": None,
              "fell_back": False, "fallback": None, "saved_listings": None}.items():
@@ -603,6 +605,26 @@ def render_guests(panel, title=None):
                    unsafe_allow_html=True)
 
 
+def render_clarity(L: Listing):
+    """Family and accessibility questions the host's facts already answer (rules only, no AI)."""
+    items = clarity_check(L)
+    gaps = [x for x in items if not x.covered]
+    st.markdown(f'<div class="ld-h2">Families and guests with limited mobility</div>'
+                f'<div><span class="ld-pill {"good" if not gaps else "warn"}">'
+                f'{len(items) - len(gaps)}/{len(items)} covered in your house facts</span></div>',
+                unsafe_allow_html=True)
+    for x in gaps:
+        st.markdown(f'<div class="ld-card" style="padding:10px 14px"><b>? {esc(x.topic)}</b>'
+                    f'<div class="ld-small">{esc(x.prompt)}</div></div>', unsafe_allow_html=True)
+    covered = [x for x in items if x.covered]
+    if covered:
+        with st.expander(f"{plural(len(covered), 'topic')} your facts already cover"):
+            for x in covered:
+                st.markdown(f"**✓ {esc(x.topic)}**  \n{esc(x.evidence)}")
+    if gaps:
+        small("Add the answers to your house facts so the listing and guest replies can use them.")
+
+
 def render_checkup():
     L, D = ss.listing, ss.diagnosis
     if D is None:
@@ -636,6 +658,7 @@ def render_checkup():
                 with st.expander(f"{plural(len(answered), 'question')} your listing already answers"):
                     for x in answered:
                         st.markdown(f"**✓ {esc(x.question)}**  \n{esc(x.reply)}")
+        render_clarity(L)
     with right:
         render_search_card(L, search_card(L))
         problems = ss.title_problems or []
@@ -834,12 +857,7 @@ def render_makeover():
                 st.markdown(f'<div class="ld-eyebrow">{label}</div>', unsafe_allow_html=True)
                 if Lx.photos:
                     i = card.cover_index if 0 <= (card.cover_index or 0) < len(Lx.photos) else 0
-                    before_shot = ASSETS / "before" / f"{Lx.photos[i].name}_before.jpg"
-                    if label == "Before" and before_shot.exists():
-                        # Sample only: the host's original phone photo of the same room
-                        st.image(before_shot.read_bytes(), width="stretch", caption="Cover: the host's own phone photo")
-                    else:
-                        st.image(Lx.photos[i].data, width="stretch", caption=f"Cover: {photo_label(i)}")
+                    st.image(Lx.photos[i].data, width="stretch", caption=f"Cover: {photo_label(i)}")
                 st.markdown(f'<div style="font-size:20px;font-weight:700">{esc(Lx.title)}</div>'
                             f'<div style="margin-top:6px">{esc(card.first_lines)}</div>', unsafe_allow_html=True)
                 added = [x for x in Lx.amenities if x not in L.amenities] if label == "After" else []
@@ -937,9 +955,71 @@ def render_makeover():
             make_draft(ss.tone, instruction=fix)
         st.rerun()
 
+    render_keep_fresh(L, R)
+
     right = footer(1, "← Back to checkup")
     if right.button("Approve and build my pack →", type="primary", width="stretch"):
         go(4)
+
+
+def first_line(text: str) -> str:
+    return next((x.strip() for x in text.split("\n") if x.strip()), "")
+
+
+def render_keep_fresh(L: Listing, R):
+    """Seasonal versions and a manual A/B test, both built on the fact-checked draft."""
+    st.markdown('<div class="ld-h2">Keep it fresh <span class="ld-pill">Optional</span></div>', unsafe_allow_html=True)
+    small("Seasonal versions of your new title and opening, and a simple A/B test you track in Airbnb's own stats.")
+    src = (R.title, R.description)
+    seasonal = ss.seasonal if ss.seasonal_src == src else None
+    t_season, t_ab = st.tabs(["Seasonal versions", "A/B test plan"])
+    with t_season:
+        small("Built only from your new listing and house facts. Every line is fact-checked like the draft.")
+        if st.button("Write seasonal versions" if seasonal is None else "Rewrite seasonal versions"):
+            with st.spinner("Writing summer, fall and off-season versions..."):
+                S = ai(lambda s: s.seasonal_refresh(R.to_listing(L)))
+            if S is not None:
+                ss.seasonal, ss.seasonal_src = S, src
+                st.rerun()
+        if seasonal:
+            cols = st.columns(len(seasonal.variants))
+            for c, v in zip(cols, seasonal.variants):
+                flags = [x for x in check_claims(f"{v.title}. {v.opening}", L, ss.confirmed_claims, ss.extras)
+                         if x.status != SUPPORTED]
+                c.markdown(f'<div class="ld-card"><div class="ld-eyebrow">{esc(v.season)}</div>'
+                           f'<div style="font-weight:700;margin-top:6px">{esc(v.title)}</div>'
+                           f'<div style="margin-top:4px">{esc(v.opening)}</div>'
+                           + ("".join(f'<span class="ld-pill warn wrap">? “{esc(x.claim)}”: {esc(x.status.lower())}</span>'
+                                      for x in flags)
+                              or '<span class="ld-pill good" style="margin-top:8px">✓ Backed by your facts</span>')
+                           + '</div>', unsafe_allow_html=True)
+    with t_ab:
+        options = {}
+        if seasonal:
+            for v in seasonal.variants:
+                options[f"{v.season} version"] = (v.title, v.opening, v.season.lower())
+        for tone, d in ss.drafts.items():
+            if tone != ss.tone:
+                options[f"{tone} draft"] = (d["clean"].title, first_line(d["clean"].description), f"{tone.lower()} tone")
+        if not options:
+            small("Write seasonal versions, or try another tone above, to get a variant B. "
+                  "Variant A is your new draft.")
+            return
+        pick = st.selectbox("Variant B", list(options), key="ab_pick")
+        plan = plan_ab(R.title, first_line(R.description), *options[pick])
+        st.code(plan.as_text(), language=None, wrap_lines=True)
+        st.download_button("Download A/B test plan (.txt)", plan.as_text(), file_name="ab-test-plan.txt")
+        with st.form("ab_result"):
+            small("After both 14-day periods, enter your numbers from Airbnb's stats.")
+            a1, a2, b1, b2 = st.columns(4)
+            av = a1.number_input("A views", min_value=0, step=1)
+            ab = a2.number_input("A bookings", min_value=0, step=1)
+            bv = b1.number_input("B views", min_value=0, step=1)
+            bb = b2.number_input("B bookings", min_value=0, step=1)
+            if st.form_submit_button("Compare A and B"):
+                ss.ab_verdict = ab_result(int(av), int(ab), int(bv), int(bb))
+        if ss.get("ab_verdict"):
+            callout("neutral", ss.ab_verdict)
 
 
 # ---------------------------------------------------------------- 4. publish
@@ -948,6 +1028,11 @@ def copy_section(n, title, text, help_text=""):
     if help_text:
         small(help_text)
     st.code(text, language=None, wrap_lines=True)
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def pdf_bytes(title: str, body: str) -> bytes:
+    return text_to_pdf(title, body)
 
 
 def render_publish():
@@ -965,7 +1050,8 @@ def render_publish():
     copy_section(2, "Description", R.description)
     copy_section(3, "Amenities", ", ".join(R.amenities))
 
-    order = photo_order() or list(range(len(L.photos)))
+    # Same free rules-based pick as the makeover's After card, so the cover matches what the host just approved
+    order = photo_order() or (DemoService().review_photos(L).clean_order(len(L.photos)) if L.photos else [])
     labels = [photo_label(i) for i in order]
     if L.photos:
         st.markdown('<div class="ld-h2">4 · Photo order</div>', unsafe_allow_html=True)
@@ -1004,6 +1090,14 @@ def render_publish():
                 st.markdown("**Score history for this listing**")
                 st.line_chart({"Before": [h["score_before"] for h in hist],
                                "After": [h["score_after"] for h in hist]}, height=180)
+    try:
+        p1, p2, _ = st.columns(3)
+        p1.download_button("Download publish pack (.pdf)", pdf_bytes("Listing Doctor publish pack", pack),
+                           file_name="publish-pack.pdf", mime="application/pdf", width="stretch")
+        p2.download_button("Download house manual (.pdf)", pdf_bytes(f"House manual: {R.title}", manual),
+                           file_name="house-manual.pdf", mime="application/pdf", width="stretch")
+    except Exception as e:  # PDF is a convenience; the text downloads above always work
+        small(f"PDF export isn't available right now ({e}). Use the text downloads.")
     with st.expander("Preview the house manual"):
         st.text(manual)
     with st.expander(f"Saved guest replies ({len(bank)})"):

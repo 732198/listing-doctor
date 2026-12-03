@@ -32,7 +32,12 @@ repeat
   :Review draft, score changes and trust check;
   backward :Confirm claims, apply safer wording or refine draft;
 repeat while () is ([needs change]) not ([approved])
-:Export publish pack and house manual;
+:Export publish pack and house manual (text or PDF);
+if () then ([wants to keep it fresh])
+  :Write seasonal versions (trust-checked);
+  :Plan A/B test and record results by hand;
+else ([done])
+endif
 if () then ([signed in])
   :Save listing and report to history;
 else ([else])

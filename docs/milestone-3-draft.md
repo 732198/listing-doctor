@@ -21,13 +21,13 @@ Persona: Maria, an independent host self-managing 1 to 3 rentals in a competitiv
 5. **Reviews.** Her past reviews are grouped into praise and complaints, with counts, exact quotes and a fix for each complaint.
 6. **Rewrite.** The draft works on her ticked fixes. She compares tones, sees the score change and every word that changed, re-runs the three guests on the new draft, and passes the **trust check**: every claim is checked against her facts, photos and reviews, distances wait for her confirmation, and one click applies safer wording.
 7. **Guest replies.** Replies come only from her house facts, in the guest's language. A reply that would promise something the facts don't back becomes a holding reply. A question her facts don't cover is flagged; she answers it once and the answer is reused.
-8. **Publish pack.** Copy-ready title, description and amenities, the photo order and top-fix checklists, a guest reply bank, and a printable house manual with placeholders for anything she hasn't given. Downloaded as text.
+8. **Publish pack.** Copy-ready title, description and amenities, the photo order and top-fix checklists, a guest reply bank, and a printable house manual with placeholders for anything she hasn't given. Downloaded as text or PDF. **Keep it fresh** adds summer, fall and off-season versions of the title and opening (built only from her facts and trust-checked) and a 14-day A/B test plan she tracks by hand in Airbnb's own stats.
 
 Changed from Milestone I: no Airbnb link import (step 1 is paste), no publish to Airbnb (step 8 is a download), and guests do not message the app directly (Maria pastes their questions).
 
 ## Demo script
 
-Maria loads her Newport listing. Diagnose scores it low (3.3 / 10 in Charles's live run on the deployed app; 5.2 in demo mode). Fix-first says: change the title and the cover photo first, list the outdoor shower and beach chairs her photos show, and fix the Wi-Fi complaint repeated in her reviews. The guest simulator shows the family guest scrolling past because the beach distance is unclear. The rewrite adds the walk to the beach, and the trust check holds "5-minute walk" until Maria confirms it, while "fast Wi-Fi" is blocked outright because two reviews say the Wi-Fi was slow. Re-running the guests, the family and the couple now book; the remote worker still scrolls past until the Wi-Fi is fixed. The publish pack exports the new listing, photo order, reply bank and house manual.
+Maria loads her Newport listing. Diagnose scores it low (3.3 / 10 in Charles's live run on the deployed app; 5.2 in demo mode). Fix-first says: change the title and the cover photo first, list the beach chairs and bikes her photos show, photograph the outdoor shower her facts mention but no photo shows, and fix the Wi-Fi complaint repeated in her reviews. The guest simulator shows the family guest scrolling past because the beach distance is unclear. The rewrite adds the walk to the beach, and the trust check holds "5-minute walk" until Maria confirms it, while "fast Wi-Fi" is blocked outright because two reviews say the Wi-Fi was slow. Re-running the guests, the family and the couple now book; the remote worker still scrolls past until the Wi-Fi is fixed. The publish pack exports the new listing, photo order, reply bank and house manual.
 
 Presentation lines:
 - "Hosts don't need 40 AI suggestions. They need the first 3 fixes that matter."
@@ -48,7 +48,7 @@ Open question for the team: Milestone I showed Guest as an actor. In the current
 
 ## Anticipated user needs
 
-Evidence is the automated test suite (31 tests, `python run.py test`) unless noted.
+Evidence is the automated test suite (38 tests, `python run.py test`) unless noted.
 
 | User need | How the app meets it | Status |
 |---|---|---|
@@ -67,6 +67,11 @@ Evidence is the automated test suite (31 tests, `python run.py test`) unless not
 | Coming back later | Email sign-in, row level security | Partially tested: live test of save, load and isolation on Dec 1; no automated test against the real database |
 | AI outages or quota | Any failed live call reruns in demo mode with a clear message | Tested: full flow with the quota exhausted |
 | No key or no Wi-Fi | Demo mode | Tested |
+| "Keep my listing fresh without making things up" | Seasonal versions from the host's facts, trust-checked | Tested in demo mode: no unsupported claims; a listing with no beach facts gets no beach wording. Live version not yet run |
+| "Did my change actually work?" | A/B plan and a verdict from the host's own numbers | Tested: too early under 100 views per variant, clear winner, no clear winner |
+| Families and guests with limited mobility | Clarity check (stairs, workspace, crib, parking, quiet hours) and flags on vague "family-friendly", "easy access", "remote work" | Tested |
+| "I need to print it" | PDF export of the pack and manual | Tested: valid PDF, odd characters don't crash it |
+| Too-short listings | Warnings when the title, description or amenities are too thin (added by Declan) | Tested |
 
 Not handled yet: notifications for flagged questions, saving photos to the account, very short listings (not checked), importing from or publishing to Airbnb.
 
@@ -91,9 +96,13 @@ Price points are still to be set by the team; any number shown in the presentati
 
 ## Live AI cost of the new features
 
-Fix-first, trust check, photo storyboard and publish pack use rules only (0 Gemini calls). The persona simulator uses 1 call per run: 1 in Diagnose and 1 optional on the new draft. The photo storyboard reuses the existing photo coach call.
+Fix-first, trust check, photo storyboard, publish pack, A/B planner and PDF export use rules only (0 Gemini calls). Seasonal refresh uses 1 call. The persona simulator uses 1 call per run: 1 in Diagnose and 1 optional on the new draft. The photo storyboard reuses the existing photo coach call.
 
-Cut to protect the Dec 3 deadline: P1 items (seasonal refresh, A/B test planner, accessibility and family clarity check beyond the trust check's existing "accessible" and "kid-safe" rules) and PDF export.
+Nothing from the P1 list was cut: seasonal refresh, the A/B planner, the family and accessibility clarity check and PDF export were built on Dec 2.
+
+## Sample photos
+
+The sample listing (Maria's Newport home) is fictional. Its four photos are real, freely licensed photos from Wikimedia Commons (CC BY 2.0, CC0, CC BY-SA 4.0), credited in `data/photos/CREDITS.md`: a real vacation-rental living room, a double bedroom, an Adirondack chair above a New England beach, and two bikes on a cabin porch. They replace the earlier drawn illustrations. Airbnb listing photos were not used: they belong to the hosts.
 
 ## Live Gemini run (Dec 1, 2026, sample Newport listing, gemini-3.5-flash)
 

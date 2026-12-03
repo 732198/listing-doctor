@@ -16,7 +16,7 @@ def test_sample_loads_with_photos():
 def test_diagnosis_flags_known_problems():
     d = svc.diagnose(load_sample())
     assert d.overall < 6
-    assert set(d.photo_extras) == {"Outdoor shower", "Beach chairs", "Two bikes"}
+    assert set(d.photo_extras) == {"Beach chairs", "Two bikes"}
     assert any("location" in i for i in d.issues)
 
 
@@ -80,7 +80,7 @@ def test_score_changes_diff_and_report():
     assert {"added", "removed"} <= ops
     assert word_diff("a b c", "a b c") == [("same", "a b c")]
     report = build_report(L, d, r, nd, TONES[0])
-    assert r.title in report and "Outdoor shower" in report and "->" in report
+    assert r.title in report and "Two bikes" in report and "->" in report
 
 
 def test_taught_answer_is_used_next_time():
@@ -189,7 +189,7 @@ def test_photo_storyboard():
     assert after[0].slot == "cover" and [c.slot for c in after[1:3]] == ["living space", "sleep"]
     shots = [s for s, _ in missing_shots(L, P)]
     assert "Arrival" in shots and "Kitchen" in shots and any("Workspace" in s for s in shots)
-    assert {L.photos[i].name for i, _, _ in retakes(L, P)} == {"02_bedroom", "04_garage"}
+    assert {L.photos[i].name for i, _, _ in retakes(L, P)} == {"01_living", "04_porch"}
     assert "RETAKE" in shot_list_text(L, P)
     # a bad model answer (repeat, out of range, missing photo) still yields every photo once
     bad = PhotoReview(cover=1, order=[1, 1, 7], photos=[PhotoNote(index=0, score=5, caption="x")])
@@ -484,3 +484,74 @@ def test_all_new_features_work_when_quota_is_used_up(monkeypatch):
     click(at, "Approve and build my pack")
     assert "Download my publish pack" in [b.label for b in at.get("download_button")]
     assert not at.exception
+
+
+def test_seasonal_refresh_uses_only_host_facts():
+    from core.trust import UNSUPPORTED, check_claims
+    L = load_sample()
+    S = svc.seasonal_refresh(L)
+    assert [v.season for v in S.variants] == ["Summer", "Fall", "Off-season"]
+    for v in S.variants:
+        assert len(v.title) <= 50
+        assert not [c for c in check_claims(f"{v.title}. {v.opening}", L) if c.status == UNSUPPORTED]
+    bare = svc.seasonal_refresh(Listing("Studio", "A studio.", ["Wifi"], "Boston, MA", "No smoking."))
+    assert all("beach" not in (v.title + v.opening).lower() for v in bare.variants)  # nothing invented
+
+
+def test_ab_plan_and_result():
+    from core.variants import ab_result, plan_ab
+    plan = plan_ab("Title A", "Opening A", "Title B", "Opening B", "summer version")
+    text = plan.as_text()
+    assert "Title A" in text and "Title B" in text and "14" in text and "summer version" in text
+    assert ab_result(50, 2, 60, 5).startswith("Too early")
+    assert ab_result(400, 4, 400, 12).startswith("B did better")
+    assert ab_result(400, 8, 400, 8).startswith("No clear winner")
+
+
+def test_family_and_accessibility_clarity():
+    from core.models import Rewrite
+    from core.trust import UNSUPPORTED, check_rewrite, clarity_check
+    L = load_sample()
+    covered = {c.topic: c.covered for c in clarity_check(L)}
+    assert covered == {"Stairs and entry steps": False, "Workspace": False, "Crib or high chair": True,
+                       "Parking": True, "Quiet hours": False}
+    r = Rewrite(title="Family-friendly Newport home", description="Easy access and perfect for remote work.",
+                amenities=L.amenities, changes=[])
+    by = {c.kind: c.status for c in check_rewrite(r, L)}
+    assert by["easy access"] == UNSUPPORTED and by["remote work"] == UNSUPPORTED
+    assert by["family-friendly"] != "Supported"  # pack-and-play is in the facts, but it's a claim to confirm
+
+
+def test_clarity_check_in_checkup():
+    at = to_checkup(demo_app())
+    assert any("Families and guests with limited mobility" in m.value for m in at.markdown)
+    assert any("2/5 covered" in m.value for m in at.markdown) and not at.exception
+
+
+def test_keep_it_fresh_in_app():
+    at = to_makeover(demo_app())
+    assert at.selectbox.len == 0                       # no variant B until there is one
+    click(at, "Write seasonal versions")
+    assert at.session_state.seasonal is not None and at.session_state.seasonal_src[0] == at.session_state.rewrite.title
+    assert at.selectbox[0].label == "Variant B" and not at.exception
+    assert "Download A/B test plan (.txt)" in [b.label for b in at.get("download_button")]
+    nums = {n.label: n for n in at.number_input}
+    for label, v in (("A views", 400), ("A bookings", 4), ("B views", 400), ("B bookings", 12)):
+        nums[label].set_value(v)
+    [b for b in at.button if b.label == "Compare A and B"][0].click().run()
+    assert at.session_state.ab_verdict.startswith("B did better") and not at.exception
+
+
+def test_publish_pack_pdf():
+    from core.pdf import latin1, text_to_pdf
+    from core.publish import house_manual
+    pdf = text_to_pdf("House manual", house_manual(load_sample()) + "\n“quotes” — \U0001F3D6")
+    assert pdf.startswith(b"%PDF-") and len(pdf) > 1000
+    assert latin1("“a” — b") == '"a" - b'
+
+
+def test_pdf_downloads_in_app():
+    at = click(to_makeover(demo_app()), "Approve and build my pack")
+    assert at.session_state.step == 4 and not at.exception
+    labels = [b.label for b in at.get("download_button")]
+    assert "Download publish pack (.pdf)" in labels and "Download house manual (.pdf)" in labels

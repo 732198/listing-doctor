@@ -15,7 +15,7 @@ SLOT_WORDS = {
     "living space": ["living", "lounge", "sofa", "couch"],
     "sleep": ["bedroom", "bed "],
     "kitchen": ["kitchen"],
-    "outdoor / detail": ["backyard", "yard", "patio", "outdoor", "garage", "bike", "shower", "deck", "view"],
+    "outdoor / detail": ["backyard", "yard", "patio", "outdoor", "garage", "bike", "shower", "deck", "view", "porch"],
     "workspace": ["workspace", "desk", "office"],
 }
 HOW = {

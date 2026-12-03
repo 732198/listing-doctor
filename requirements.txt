@@ -4,3 +4,4 @@ streamlit~=1.68.0
 google-genai~=3.7.0
 pydantic~=2.14.4
 supabase~=2.34.1
+fpdf2~=2.9.0

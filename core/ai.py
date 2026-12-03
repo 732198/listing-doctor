@@ -23,6 +23,7 @@ from . import prompts
 from .market import competitors_text, keyword_gaps
 from .personas import demo_personas
 from .reviews import keyword_insights
+from .variants import SeasonalSet, demo_seasonal
 from .models import (Diagnosis, GuestReply, GuestReplyBatch, Listing, MarketReport, MarketRow, PhotoNote,
                      PersonaPanel, PhotoReview, ReviewInsights, Rewrite, Scores)
 
@@ -344,6 +345,10 @@ class GeminiService:
             parts.append(types.Part.from_bytes(data=view.cover.data, mime_type=view.cover.mime_type))
         return self._json(parts, PersonaPanel)
 
+    def seasonal_refresh(self, listing: Listing) -> SeasonalSet:
+        prompt = prompts.SEASONAL.format(listing=listing.as_text(), facts=listing.house_facts or "none")
+        return self._json(prompt, SeasonalSet)
+
     def answer(self, listing: Listing, question: str) -> GuestReply:
         prompt = prompts.GUEST.format(
             listing=listing.as_text(), facts=listing.house_facts or "none", question=question
@@ -380,25 +385,28 @@ RULE_WORDS = ("no smoking", "no parties", "check-in", "check-out", "leave it the
 
 # What the bundled sample photos show (stands in for the vision model offline)
 SAMPLE_PHOTO_FINDINGS = {
-    "03_backyard": ["Outdoor shower", "Beach chairs"],
-    "04_garage": ["Two bikes"],
+    "03_backyard": ["Beach chairs"],
+    "04_porch": ["Two bikes"],
 }
 
 # Stand-in photo notes for the bundled sample (offline demo of the photo coach)
 SAMPLE_PHOTO_NOTES = {
-    "01_living": (6.5, "Bright living room with seating for six", "Shoot in daylight with the lamps on to warm it up"),
-    "02_bedroom": (5.5, "Queen bedroom with fresh linens", "Step back to the doorway so the whole room fits"),
-    "03_backyard": (8.5, "Backyard with outdoor shower and beach chairs", ""),
-    "04_garage": (4.0, "Two bikes ready for the ride to town", "Move the bikes outside; garages read as clutter"),
+    "01_living": (4.5, "Living room with a striped sofa and the open kitchen behind",
+                  "Clear the laptop, cables and remotes off the tables, then shoot level from the corner"),
+    "02_bedroom": (7.0, "Double bed with a big picture window", ""),
+    "03_backyard": (8.5, "Adirondack chair on the lawn above the beach", ""),
+    "04_porch": (5.5, "Two bikes on the covered porch with rocking chairs",
+                 "Stand back so the bikes and both rocking chairs fit; shoot in softer light"),
 }
 SAMPLE_MISSING_SHOTS = [
+    "The outdoor shower your house facts mention (guests can't see it yet)",
     "The walk to Easton's Beach, the listing's biggest selling point",
     "The kitchen, since the description promises a full one",
     "The front of the house so guests can spot it on arrival",
 ]
 
 SAMPLE_TITLE = "Cozy 3BR Newport Home Near Town"
-# Every extra the sample photos show, in the order the canned copy mentions them
+# Extras the canned sample copy knows how to mention, in order (the sample photos show the chairs and bikes)
 SAMPLE_EXTRAS = ["Outdoor shower", "Beach chairs", "Two bikes"]
 SAMPLE_TONES = ["Warm and casual", "Polished and upscale", "Short and punchy"]
 CHECK_TIMES = "Check-in 4pm · Check-out 10am"
@@ -608,6 +616,10 @@ class DemoService:
     # -- personas: rules over exactly what a guest sees
     def simulate_personas(self, view) -> PersonaPanel:
         return demo_personas(view)
+
+    # -- seasonal: templates from the host's facts
+    def seasonal_refresh(self, listing: Listing) -> SeasonalSet:
+        return demo_seasonal(listing)
 
     # -- answer: keyword retrieval over house facts
     def answer(self, listing: Listing, question: str) -> GuestReply:

@@ -10,7 +10,7 @@ You need Python 3.10 or newer ([python.org/downloads](https://www.python.org/dow
 
 ```bash
 python run.py setup   # once: creates .venv and installs everything (about 2 minutes)
-python run.py test    # runs the 62 tests
+python run.py test    # runs the 111 tests
 python run.py app     # opens the app at http://localhost:8501 (Ctrl+C to stop)
 ```
 
@@ -50,7 +50,9 @@ GitHub runs the tests on every push (`.github/workflows/tests.yml`).
 | `core/models.py` | Data | `Listing`, `Photo`; Pydantic schemas `Diagnosis`, `Rewrite`, `GuestReply` (also Gemini's JSON response schemas) |
 | `core/prompts.py` | AI | Scoring rubric and prompt templates |
 | `core/ai.py` | AI | `GeminiService` (live) and `DemoService` (offline) with the same three methods: `diagnose`, `rewrite`, `answer` |
-| `data/` | Data | Sample listing JSON and photos |
+| `core/variants.py` | Logic | Seasonal title/opening versions (Makeover > Keep it fresh) and the manual A/B test plan |
+| `core/pdf.py` | Export | PDF publish pack and house manual (fpdf2), offered in Publish |
+| `data/` | Data | Sample listing JSON and freely licensed sample photos (credits in `data/photos/CREDITS.md`) |
 | `tests/test_core.py` | Tests | Unit tests plus a full click-through with Streamlit's `AppTest` |
 | `run.py` | Tooling | Setup, test, run and API-key commands with built-in help |
 
