@@ -1,7 +1,8 @@
 """Fix-First Impact Board: turn every finding into ranked, evidence-backed fix cards.
 
 Deterministic rules, no AI call. Every card cites its evidence (listing text, photo,
-competitor gap or guest review). No evidence, no card.
+competitor gap, guest review, a guest question Airbnb's AI can't answer, or a question guests keep
+asking). No evidence, no card.
 
 Ranking: impact (High > Medium > Low), then what guests see first (title and cover before the
 opening lines, before the stay itself, before photos further down, before amenity cleanup),
@@ -11,8 +12,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .models import Diagnosis, Listing, MarketReport, PhotoReview, ReviewInsights
+
+if TYPE_CHECKING:
+    from .readiness import ReadinessReport
+    from .searchcard import TitleIssue
 
 IMPACT = {"High": 0, "Medium": 1, "Low": 2}
 EFFORT = {"Quick": 0, "Moderate": 1, "Project": 2}
@@ -58,8 +64,35 @@ def _issue_card(issue: str, L: Listing) -> FixCard:
     return FixCard(issue, open_ev, "Listing text", "Medium", "Quick", "Description")
 
 
+# Title rules the diagnosis already covers in its own words (rule -> words in an existing Title card)
+_TITLE_COVERED = {"length": ("50 char", "too long", "longer than"), "generic": ("generic", "standout"),
+                  "generic_word": ("generic",)}
+# Readiness topic -> words that mean an existing card already deals with it
+_TOPIC_WORDS = {"Wi-Fi and workspace": ("wi-fi", "wifi"), "Noise": ("noise", "quiet"),
+                "Beach and town": ("walking distance", "walk", "distance"), "Parking": ("parking",),
+                "Beds": ("bed",), "Check-in": ("check-in",), "Kids and crib": ("crib", "pack-and-play"),
+                "Stairs and access": ("stairs", "step"), "AC and heat": ("air conditioning", "heat"),
+                "Laundry": ("washer", "laundry"), "Kitchen": ("kitchen",), "Pets": ("pet",)}
+
+
+def _covered(cards: list[FixCard], words, area: str | None = None) -> bool:
+    """True if an existing card (in `area`, or any non-photo area) already deals with these words."""
+    return any((c.area == area if area else c.area not in ("Photos", "Cover photo"))
+               and any(w in c.fix.lower() for w in words) for c in cards)
+
+
 def build_cards(L: Listing, D: Diagnosis, confirmed_extras=(), photos: PhotoReview | None = None,
-                market: MarketReport | None = None, reviews: ReviewInsights | None = None) -> list[FixCard]:
+                market: MarketReport | None = None, reviews: ReviewInsights | None = None,
+                readiness: "ReadinessReport | None" = None, title_problems: "list[TitleIssue] | None" = None,
+                asked_questions=None) -> list[FixCard]:
+    """Ranked, de-duplicated fix cards.
+
+    readiness: gaps in what Airbnb's AI can answer become cards (area "The stay" or "Description").
+    title_problems: High and Medium title rule breaks become "Title" cards.
+    asked_questions: questions real guests asked (flagged or taught); a topic asked twice or more
+    becomes a High card, because repeat questions mean the listing should answer them up front.
+    All three are optional, so older callers get exactly the old cards.
+    """
     cards = [_issue_card(x, L) for x in D.issues]
 
     for extra in D.photo_extras:
@@ -103,12 +136,44 @@ def build_cards(L: Listing, D: Diagnosis, confirmed_extras=(), photos: PhotoRevi
                                      f'Guest review ({t.count}x): "{t.quote}"', "Guest review",
                                      "Medium", "Quick", "Opening lines"))
 
+    if title_problems:
+        for t in title_problems:
+            if t.severity not in ("High", "Medium") or _covered(cards, _TITLE_COVERED.get(t.rule, ()), "Title"):
+                continue
+            cards.append(FixCard(f"Title: {t.message}", f'Title: "{L.title}" (Airbnb title guidelines)',
+                                 "Listing text", t.severity, "Quick", "Title"))
+
+    if asked_questions:
+        from .readiness import repeated_topics
+        for r in repeated_topics(asked_questions):
+            if _covered(cards, (f"{r.topic.lower()} asked",)):
+                continue
+            examples = "; ".join(f'"{q}"' for q in r.examples)
+            cards.append(FixCard(f"{r.topic} asked {r.count}x: {r.fix}", f"Guest questions ({r.count}x): {examples}",
+                                 "Guest review", "High", "Quick", "Description"))
+
+    if readiness:
+        asked = {t.lower() for t in _asked_topics(asked_questions)}
+        for g in readiness.gaps:
+            if g.topic.lower() in asked or _covered(cards, _TOPIC_WORDS.get(g.topic, (g.topic.lower(),))):
+                continue
+            cards.append(FixCard(g.fix, f'Airbnb\'s AI can\'t answer guests who ask: "{g.question}"',
+                                 "Listing text", "Medium", "Quick",
+                                 g.area if g.area in ("The stay", "Description") else "Description"))
+
     seen, out = set(), []
     for c in sorted(cards, key=FixCard.rank_key):  # sorted() is stable, so ties keep input order
         if c.evidence and c.key not in seen:
             seen.add(c.key)
             out.append(c)
     return out
+
+
+def _asked_topics(asked_questions) -> list[str]:
+    if not asked_questions:
+        return []
+    from .readiness import repeated_topics
+    return [r.topic for r in repeated_topics(asked_questions)]
 
 
 def with_fixes(D: Diagnosis, cards: list[FixCard]) -> Diagnosis:

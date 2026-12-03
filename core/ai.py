@@ -1,9 +1,10 @@
 """AI service layer.
 
-Two interchangeable services with the same three methods:
-    diagnose(listing)            -> Diagnosis   (Gemini text + vision, one call)
-    rewrite(listing, ...)        -> Rewrite     (Gemini text)
-    answer(listing, question)    -> GuestReply  (Gemini, grounded in listing facts)
+Two interchangeable services with the same methods, including:
+    diagnose(listing)                -> Diagnosis         (Gemini text + vision, one call)
+    rewrite(listing, ...)            -> Rewrite           (Gemini text)
+    answer(listing, question)        -> GuestReply        (Gemini, grounded in listing facts)
+    answer_many(listing, questions)  -> list[GuestReply]  (one batched call for many questions)
 
 GeminiService calls the real API. DemoService runs offline with rules and canned
 results for the bundled sample, so the class demo works with no key or Wi-Fi.
@@ -22,11 +23,11 @@ from . import prompts
 from .market import competitors_text, keyword_gaps
 from .personas import demo_personas
 from .reviews import keyword_insights
-from .models import (Diagnosis, GuestReply, Listing, MarketReport, MarketRow, PhotoNote,
+from .models import (Diagnosis, GuestReply, GuestReplyBatch, Listing, MarketReport, MarketRow, PhotoNote,
                      PersonaPanel, PhotoReview, ReviewInsights, Rewrite, Scores)
 
 # Tried in order after GEMINI_MODEL (if set). Override with GEMINI_FALLBACK_MODELS="a,b,c".
-FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash"]
 DEFAULT_MODEL = os.getenv("GEMINI_MODEL") or FALLBACK_MODELS[0]
 TONES = ["Warm and casual", "Polished and upscale", "Short and punchy"]
 
@@ -349,6 +350,27 @@ class GeminiService:
         )
         return self._json(prompt, GuestReply)
 
+    def answer_many(self, listing: Listing, questions: list[str]) -> list[GuestReply]:
+        """Answer many guest questions in ONE call (saves the free daily quota). Replies come
+        back numbered; a missing number becomes an unanswered holding reply."""
+        questions = list(questions)
+        if not questions:
+            return []
+        prompt = prompts.GUEST_BATCH.format(
+            listing=listing.as_text(), facts=listing.house_facts or "none", n=len(questions),
+            questions="\n".join(f"{i + 1}. {q}" for i, q in enumerate(questions)))
+        batch = self._json(prompt, GuestReplyBatch)
+        by_number = {r.number: r for r in batch.replies}
+        out = []
+        for i in range(len(questions)):
+            r = by_number.get(i + 1)
+            out.append(GuestReply(reply=r.reply, answered_from_listing=r.answered_from_listing) if r
+                       else GuestReply(reply=NO_REPLY, answered_from_listing=False))
+        return out
+
+
+NO_REPLY = "Thanks for asking! I'll check with the host and get back to you shortly."
+
 
 # ---------------------------------------------------------------- Demo
 
@@ -375,35 +397,89 @@ SAMPLE_MISSING_SHOTS = [
     "The front of the house so guests can spot it on arrival",
 ]
 
-SAMPLE_REWRITES = {
-    "Warm and casual": (
-        "Sunny 3BR Retreat · Walk to Town & Beach",
-        "Leave the car in the driveway: from this Newport home, Easton's Beach is a 5-minute walk, and Bellevue Avenue is just 10.\n\n"
-        "Grab the two bikes and beach chairs from the garage, spend the day by the water, then rinse off in "
-        "the outdoor shower before dinner.\n\n"
-        "Inside, three bedrooms sleep six: two queens and two twins. The full kitchen has everything for "
-        "family meals, and the washer and dryer make longer stays easy.\n\n"
-        "Free parking for two cars and self check-in with a keypad.\n\n"
-        "Check-in 4pm · Check-out 10am",
-    ),
-    "Polished and upscale": (
-        "Newport 3BR Home · 5 Min Walk to the Beach",
-        "A bright three-bedroom Newport home a 5-minute walk from Easton's Beach and 10 minutes on foot from "
-        "Bellevue Avenue's mansions and dining.\n\n"
-        "Two queen bedrooms and a twin room sleep six. A full kitchen, in-unit laundry and fast Wi-Fi "
-        "make it easy to settle in for a week.\n\n"
-        "Beach chairs, two bikes and a private outdoor shower are ready for summer days. Parking for two "
-        "cars and keypad self check-in.\n\n"
-        "Check-in 4pm · Check-out 10am",
-    ),
-    "Short and punchy": (
-        "Walk to Easton's Beach · 3BR + Bikes",
-        "Newport, on foot: 5 minutes to the beach. 10 to Bellevue Ave.\n\n"
-        "Sleeps 6. Full kitchen. Washer and dryer. Fast Wi-Fi.\n\n"
-        "Bikes, beach chairs and an outdoor shower included. Parking for two cars. Keypad self check-in.\n\n"
-        "Check-in 4pm · Check-out 10am",
-    ),
-}
+SAMPLE_TITLE = "Cozy 3BR Newport Home Near Town"
+# Every extra the sample photos show, in the order the canned copy mentions them
+SAMPLE_EXTRAS = ["Outdoor shower", "Beach chairs", "Two bikes"]
+SAMPLE_TONES = ["Warm and casual", "Polished and upscale", "Short and punchy"]
+CHECK_TIMES = "Check-in 4pm · Check-out 10am"
+
+
+def _join(items: list[str]) -> str:
+    """'a', 'a and b', 'a, b and c'."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def sample_rewrite(tone: str, ticked) -> tuple[str, str]:
+    """Polished demo copy for the bundled sample that mentions ONLY the extras the host ticked.
+
+    Built from parts, so any combination of ticks keeps the polished text (UX S1-5). No claim in
+    it is contradicted by the sample reviews (no "fast Wi-Fi"), and every distance is in the
+    house facts, so trusted_rewrite only asks the host to confirm the two walking times."""
+    ticked = set(ticked)
+    shower, chairs, bikes = ("Outdoor shower" in ticked, "Beach chairs" in ticked, "Two bikes" in ticked)
+
+    if tone == "Warm and casual":
+        tail = ("Outdoor Shower" if shower else "Bikes Included" if bikes else "Beach Chairs" if chairs
+                else "Near Bellevue Ave")
+        title = f"Sunny Walk-to-Beach Home · {tail}"
+        gear = _join([g for g, on in (("the two bikes", bikes), ("the beach chairs", chairs)) if on])
+        if gear and shower:
+            day = (f"Grab {gear} from the garage, spend the day by the water, then rinse off in the "
+                   "outdoor shower before dinner.")
+        elif gear:
+            day = f"Grab {gear} from the garage and spend the day by the water."
+        elif shower:
+            day = "Spend the day by the water, then rinse off in the outdoor shower before dinner."
+        else:
+            day = "Spend the day by the water, then stroll back for dinner in town."
+        desc = "\n\n".join([
+            "Leave the car in the driveway: from this three-bedroom Newport home, Easton's Beach is a "
+            "5-minute walk and Bellevue Avenue is a 10-minute walk.",
+            day,
+            "Inside, three bedrooms sleep six: two queens and two twins. The full kitchen has everything "
+            "for family meals, and the washer and dryer make longer stays easy.",
+            "Free parking for two cars and self check-in with a keypad.",
+            CHECK_TIMES,
+        ])
+        return title, desc
+
+    if tone == "Polished and upscale":
+        tail = "Private Outdoor Shower" if shower else "Bikes for Town" if bikes else "Near Bellevue Avenue"
+        title = f"Walk to Easton's Beach · {tail}"
+        items = [g for g, on in (("beach chairs", chairs), ("two bikes", bikes),
+                                 ("a private outdoor shower", shower)) if on]
+        verb = "is" if items == ["a private outdoor shower"] else "are"
+        summer = f"{_cap(_join(items))} {verb} ready for summer days. " if items else ""
+        desc = "\n\n".join([
+            "A bright three-bedroom Newport home a 5-minute walk from Easton's Beach and a 10-minute walk "
+            "from Bellevue Avenue's mansions and dining.",
+            "Two queen bedrooms and a twin room sleep six. A full kitchen, in-unit laundry and Wi-Fi make "
+            "it easy to settle in for a week.",
+            summer + "Parking for two cars and keypad self check-in.",
+            CHECK_TIMES,
+        ])
+        return title, desc
+
+    # Short and punchy
+    gear = [g for g, on in (("Bikes", bikes), ("Outdoor Shower", shower)) if on]
+    title = "Walk to the Beach · " + (" & ".join(gear) or ("Beach Chairs" if chairs else "Near Town"))
+    items = [g for g, on in (("bikes", bikes), ("beach chairs", chairs), ("an outdoor shower", shower)) if on]
+    included = f"{_cap(_join(items))} included. " if items else ""
+    desc = "\n\n".join([
+        "Newport, on foot: a 5-minute walk to the beach, a 10-minute walk to Bellevue Ave.",
+        "Sleeps 6. Full kitchen. Washer and dryer. Wi-Fi.",
+        included + "Parking for two cars. Keypad self check-in.",
+        CHECK_TIMES,
+    ])
+    return title, desc
+
+
+# The full-extras version of each tone (kept for anything that reads the canned copy directly)
+SAMPLE_REWRITES = {tone: sample_rewrite(tone, SAMPLE_EXTRAS) for tone in SAMPLE_TONES}
 
 SYNONYMS = {
     "park": ["parking", "driveway", "car"],
@@ -415,6 +491,14 @@ SYNONYMS = {
     "key": ["keypad", "code"], "sleep": ["sleeps", "queen"], "bed": ["queen", "twins"],
     "tub": ["tub"], "crib": ["pack-and-play"], "baby": ["pack-and-play"], "coffee": ["coffee"],
     "smok": ["smoking"], "party": ["parties"], "time": ["4pm", "10am"],
+    # pre-booking questions (AI answer readiness)
+    "wi-fi": ["wifi", "wi-fi", "mbps"], "speed": ["mbps"], "desk": ["desk", "workspace"],
+    "work": ["desk", "workspace"], "town": ["walk", "avenue"], "far": ["walk", "minute", "mile"],
+    "kitchen": ["kitchen", "stove", "oven", "cookware", "pots"], "cook": ["kitchen", "stove", "pots"],
+    "washer": ["washer", "laundry"], "laundry": ["washer", "laundry"],
+    "air cond": ["air condition", "a/c", "central air"], "a/c": ["air condition", "a/c"], "heat": ["heat"],
+    "stair": ["stairs", "steps", "step-free", "floor"], "step": ["stairs", "steps", "step-free"],
+    "quiet": ["quiet", "noise"], "noise": ["noise", "quiet"],
 }
 
 
@@ -472,14 +556,15 @@ class DemoService:
                     found.append(item)
         return found
 
-    # -- rewrite: canned for the sample, template otherwise
+    # -- rewrite: polished copy for the sample (any combination of extras), template otherwise
     def rewrite(self, listing, diagnosis, extras, tone, instruction="") -> Rewrite:
+        extras = list(extras)
         amenities = listing.amenities + [e for e in extras if e not in listing.amenities]
-        all_sample_extras = {e for v in SAMPLE_PHOTO_FINDINGS.values() for e in v}
-        if (listing.title in ("Cozy 3BR Newport Home Near Town",) and tone in SAMPLE_REWRITES
-                and all_sample_extras <= set(extras)):
-            # Canned text mentions every sample extra, so only use it when all are confirmed.
-            title, desc = SAMPLE_REWRITES[tone]
+        if listing.title == SAMPLE_TITLE and tone in SAMPLE_TONES:
+            title, desc = sample_rewrite(tone, [e for e in extras if e in SAMPLE_EXTRAS])
+            others = [e for e in extras if e not in SAMPLE_EXTRAS]
+            if others:
+                desc += "\n\nAlso included: " + ", ".join(e.lower() for e in others) + "."
         else:
             town = listing.location.split(",")[0] or "Your"
             title = f"{town} Stay · {extras[0] if extras else listing.amenities[0] if listing.amenities else 'Great Location'}"[:50]
@@ -487,7 +572,7 @@ class DemoService:
             if extras:
                 desc += "\n\nAlso included: " + ", ".join(e.lower() for e in extras) + "."
         changes = [
-            "Title now leads with location and a standout feature",
+            "Title now leads with a standout feature instead of the city and bed count search already shows",
             "Opening line sells the location with walking distances",
             f"Added extras from your photos: {', '.join(extras).lower() or 'none'}",
             "Moved house rules out of the pitch",
@@ -538,12 +623,16 @@ class DemoService:
             if score > best_score:
                 best, best_score = f, score
         if not best:
-            return GuestReply(
-                reply="Thanks for asking! I'll check with the host and get back to you shortly.",
-                answered_from_listing=False,
-            )
+            return GuestReply(reply=NO_REPLY, answered_from_listing=False)
         opener = "Yes! " if q.startswith(("is there", "do you", "are there", "can i", "is it")) and not best.lower().startswith("no ") else ""
         return GuestReply(reply=f"{opener}{best}", answered_from_listing=True)
+
+    def answer_many(self, listing: Listing, questions: list[str]) -> list[GuestReply]:
+        """Answer several guest questions from the listing text plus house facts (like Airbnb's
+        AI would), by looping the keyword answer(). Facts come first, so they win ties."""
+        view = Listing(listing.title, listing.description, listing.amenities, listing.location,
+                       f"{listing.house_facts} {listing.description}".strip(), listing.photos)
+        return [self.answer(view, q) for q in questions]
 
 
 def get_service(api_key: str | None, force_demo: bool = False):

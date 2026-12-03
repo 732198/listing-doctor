@@ -16,7 +16,7 @@ python run.py app     # opens the app at http://localhost:8501 (Ctrl+C to stop)
 
 `python run.py` on its own prints the full guide. `python run.py check` shows what's installed and what to run next.
 
-**Live AI (optional):** `python run.py key` saves your Gemini API key to `.streamlit/secrets.toml` (git ignores this file). Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key the app runs in **demo mode**: the sample listing works fully offline. Optional: set `GEMINI_MODEL` to pick the first model to try; the app then falls back to `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-flash-latest` (override the list with `GEMINI_FALLBACK_MODELS="a,b"`). `GEMINI_TIMEOUT` sets the per-request timeout in seconds (default 45).
+**Live AI (optional):** `python run.py key` saves your Gemini API key to `.streamlit/secrets.toml` (git ignores this file). Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key the app runs in **demo mode**: the sample listing works fully offline. Optional: set `GEMINI_MODEL` to pick the first model to try; the app then falls back to `gemini-3.6-flash` then `gemini-3.5-flash` (override the list with `GEMINI_FALLBACK_MODELS="a,b"`). `GEMINI_TIMEOUT` sets the per-request timeout in seconds (default 45).
 
 ### Live AI troubleshooting
 
@@ -25,7 +25,7 @@ The sidebar runs one tiny Gemini call per session and shows either **Live AI: co
 | Sidebar / warning says | Cause | What the deployer does |
 |---|---|---|
 | Key rejected by Google | 400 `API_KEY_INVALID`, 401, 403 | Make a new key at aistudio.google.com/apikey, paste it as `GEMINI_API_KEY` in the app's Streamlit Secrets, reboot the app. |
-| Model not available | 404 on every model tried | Set `GEMINI_MODEL` in Secrets to a model listed in AI Studio (e.g. `gemini-flash-latest`). |
+| Model not available | 404 on every model tried | Set `GEMINI_MODEL` in Secrets to a model listed in AI Studio (e.g. `gemini-3.5-flash`). |
 | Quota used up | 429 `RESOURCE_EXHAUSTED` | Wait for the daily reset, or use a key on a paid project. Switching models won't help. |
 | Gemini is overloaded | 500/503 after 2 quick retries on each model | Nothing to fix; try again in a minute. |
 | Timed out / can't reach Google | timeout or network error | Retry; if it persists, check Streamlit Cloud status. |

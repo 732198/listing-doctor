@@ -3,6 +3,8 @@ primaryColor = "#B5452F"
 backgroundColor = "#F7F3EC"
 secondaryBackgroundColor = "#EFE8DC"
 textColor = "#1B2A4A"
+borderColor = "#E6DED0"
+linkColor = "#B5452F"
 font = "sans serif"
 
 [server]

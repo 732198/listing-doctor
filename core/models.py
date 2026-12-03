@@ -104,7 +104,9 @@ class Diagnosis(BaseModel):
     strengths: list[str] = Field(default_factory=list)
     photo_extras: list[str] = Field(
         default_factory=list,
-        description="Features visible in the photos that are not in the amenities or description",
+        description="Guest-facing amenities visible in the photos that are not in the amenities or description. "
+                    "Each is a short amenity name of 2 to 4 words, like 'Outdoor shower' or 'Beach chairs'; "
+                    "skip storage, furniture and decor",
     )
 
     @property
@@ -133,6 +135,18 @@ class GuestReply(BaseModel):
     answered_from_listing: bool = Field(
         description="False if the facts did not contain the answer and the host must follow up"
     )
+
+
+class NumberedReply(BaseModel):
+    number: int = Field(description="The guest question's number, starting at 1")
+    reply: str
+    answered_from_listing: bool = Field(
+        description="True only if the listing or house facts fully answer the question"
+    )
+
+
+class GuestReplyBatch(BaseModel):
+    replies: list[NumberedReply] = Field(description="One reply per question, in question order")
 
 
 class PhotoNote(BaseModel):

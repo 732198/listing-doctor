@@ -182,8 +182,8 @@ def test_app_names_the_real_problem_when_key_is_rejected(monkeypatch):
                         lambda key, force_demo=False: service({"m1": [BAD_KEY()], "m2": [OK]})[0])
     at = AppTest.from_file("../app.py", default_timeout=30).run()
     assert any("Key rejected by Google" in e.value for e in at.sidebar.error)
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
+    [b for b in at.button if b.label.startswith("See Maria's makeover")][0].click().run()
     assert at.session_state.diagnosis is not None and not at.exception
-    assert any("rejected the Gemini API key" in w.value and "demo-mode result" in w.value for w in at.warning)
-    assert not any("didn't respond" in w.value for w in at.warning)
+    shown = " ".join(m.value for m in at.markdown)
+    assert "rejected the Gemini API key" in shown and "sample results" in shown  # persistent header callout
+    assert "didn't respond" not in shown

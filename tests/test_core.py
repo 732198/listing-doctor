@@ -39,18 +39,6 @@ def test_guest_answers_only_from_facts():
     assert hot_tub.answered_from_listing is False
 
 
-def test_app_full_flow_in_demo_mode():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()  # force demo mode even if a local Gemini key exists
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    assert at.session_state.listing is not None
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    assert at.session_state.diagnosis.overall < 6
-    [b for b in at.button if b.label == "Write new draft"][0].click().run()
-    assert at.session_state.new_diagnosis.overall > 9
-    assert not at.exception
-
-
 def test_listing_from_form_and_rewrite_helpers():
     L = Listing.from_form(" Title ", "Desc", "Newport, RI", "Wifi, , Kitchen ", "Parking in driveway.")
     assert L.title == "Title" and L.amenities == ["Wifi", "Kitchen"] and L.photos == []
@@ -95,46 +83,12 @@ def test_score_changes_diff_and_report():
     assert r.title in report and "Outdoor shower" in report and "->" in report
 
 
-def test_compare_and_use_draft_in_app():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    [b for b in at.button if b.label == "Compare all 3 tones"][0].click().run()
-    assert len(at.session_state.compare) == 3
-    [b for b in at.button if b.label == "Use this draft"][0].click().run()
-    assert at.session_state.rewrite is not None and at.session_state.compare is None
-    assert any(m.label == "Overall" for m in at.metric)
-    assert not at.exception
-
-
-def test_pasted_html_is_shown_as_text():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.session_state["listing"] = Listing.from_form("<b>Bold</b> stay", "A description.", "Newport, RI")
-    at.run()
-    shown = " ".join(m.value for m in at.markdown)
-    assert "&lt;b&gt;Bold&lt;/b&gt;" in shown and "<b>Bold</b>" not in shown
-
-
 def test_taught_answer_is_used_next_time():
     L = load_sample()
     assert svc.answer(L, "Is there a hot tub?").answered_from_listing is False
     L2 = L.with_fact("There is no hot tub, but the outdoor shower has hot water")
     r = svc.answer(L2, "Is there a hot tub?")
     assert r.answered_from_listing and "hot tub" in r.reply and L.house_facts in L2.house_facts
-
-
-def test_teach_flow_in_app():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label == "Is there a hot tub?"][0].click().run()
-    box = [t for t in at.text_input if t.label.startswith("Your answer")][0]
-    box.set_value("No hot tub, sorry")
-    [b for b in at.button if b.label == "Save answer"][0].click()
-    at.run()
-    assert "No hot tub, sorry." in at.session_state.listing.house_facts
-    assert 0 in at.session_state.taught and not at.exception
 
 
 class FakeQuery:
@@ -180,16 +134,6 @@ def test_photo_review_demo_and_clean_order():
     assert bad.clean_order(4) == [2, 0, 1, 3]
 
 
-def test_photo_coach_in_app():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label == "Review my photos"][0].click().run()
-    assert at.session_state.photo_review is not None and not at.exception
-    assert any(c.value.startswith("1. cover") for c in at.caption)
-    assert any(b.label.startswith("Download shot list") for b in at.get("download_button"))
-
-
 def test_market_check_demo():
     from core.market import keyword_gaps, load_sample_competitors, parse_competitor, with_market_gaps
     L, comps = load_sample(), load_sample_competitors()
@@ -203,20 +147,6 @@ def test_market_check_demo():
     assert d.issues[-1].endswith("bikes") and len(svc.diagnose(L).issues) == len(d.issues) - 1
 
 
-def test_market_check_in_app():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label.startswith("Use sample competitors")][0].click().run()
-    [b for b in at.button if b.label == "Compare with the market"][0].click().run()
-    assert at.session_state.market is not None and not at.exception
-    assert any("You rank 3 of 3" in m.value for m in at.markdown)
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    assert any(e.label.startswith("Applying") for e in at.expander)
-    [b for b in at.button if b.label == "Write new draft"][0].click().run()
-    assert at.session_state.rewrite is not None and not at.exception
-
-
 def test_review_mining_demo():
     from core.reviews import load_sample_reviews, split_reviews, with_review_praise
     reviews = split_reviews(load_sample_reviews())
@@ -227,17 +157,6 @@ def test_review_mining_demo():
     assert all(t.quote in " ".join(reviews) for t in I.praise + I.complaints)  # quotes are real
     d = with_review_praise(svc.diagnose(load_sample()), I)
     assert sum("Guests praise" in i for i in d.issues) == 3
-
-
-def test_reviews_in_app():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label.startswith("Use sample reviews")][0].click().run()
-    [b for b in at.button if b.label == "Find themes"][0].click().run()
-    assert at.session_state.insights is not None and not at.exception
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    assert any("Guest review" in m.value for m in at.markdown)  # review evidence reaches the Fix-first list
 
 
 class QuotaExhausted:
@@ -257,16 +176,6 @@ def test_with_fallback_uses_demo_when_gemini_fails():
     assert err is not None and result.overall == svc.diagnose(L).overall
     result, err = with_fallback(svc, lambda s: s.diagnose(L))
     assert err is None
-
-
-def test_app_falls_back_when_quota_is_used_up(monkeypatch):
-    import core.ai
-    monkeypatch.setattr(core.ai, "get_service", lambda key, force_demo=False: QuotaExhausted())
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    assert at.session_state.diagnosis is not None and not at.exception
-    assert any("quota" in w.value for w in at.warning)
 
 
 def test_photo_storyboard():
@@ -312,19 +221,6 @@ def test_trust_guardrail_claims():
     assert not flags and ok.answered_from_listing
 
 
-def test_trust_check_in_app():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    [b for b in at.button if b.label == "Write new draft"][0].click().run()
-    box = [c for c in at.checkbox if c.label.startswith("I confirm")][0]
-    box.check().run()
-    assert "distance:5 min" in at.session_state.confirmed_claims
-    assert any(c.label.startswith("I confirm") for c in at.checkbox)  # stays visible after confirming
-    assert not at.exception
-
-
 def test_fix_first_ranking():
     from core.fixfirst import build_cards, with_fixes
     from core.market import load_sample_competitors
@@ -364,18 +260,6 @@ def test_personas_demo_cite_only_what_guests_see():
     assert tally(after)["Book"] > tally(before)["Book"]
 
 
-def test_personas_in_app():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    [b for b in at.button if b.label == "Simulate 3 guests"][0].click().run()
-    assert at.session_state.personas is not None
-    [b for b in at.button if b.label == "Write new draft"][0].click().run()
-    [b for b in at.button if b.label.startswith("Simulate the same 3 guests")][0].click().run()
-    assert at.session_state.personas_after is not None and not at.exception
-
-
 def test_publish_pack_and_house_manual():
     from core.publish import house_manual, publish_pack, reply_bank
     L = load_sample()
@@ -396,35 +280,6 @@ def test_publish_pack_and_house_manual():
     assert "No smoking." in bare and bare.count("[Host to add:") >= 5  # check-in, parking, wifi, checkout, local, emergency
 
 
-def test_publish_tab_in_app():
-    at = AppTest.from_file("../app.py", default_timeout=30).run()
-    at.toggle[0].set_value(True).run()
-    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
-    [b for b in at.button if b.label == "Diagnose my listing"][0].click().run()
-    [b for b in at.button if b.label == "Write new draft"][0].click().run()
-    labels = [b.label for b in at.get("download_button")]
-    assert "Download publish pack (.txt)" in labels and "Download house manual (.txt)" in labels
-    assert any("need your confirmation" in w.value for w in at.warning)
-    assert not at.exception
-
-
-def test_all_new_features_work_when_quota_is_used_up(monkeypatch):
-    import core.ai
-    monkeypatch.setattr(core.ai, "get_service", lambda key, force_demo=False: QuotaExhausted())
-    at = AppTest.from_file("../app.py", default_timeout=60).run()
-    click = lambda label: [b for b in at.button if b.label.startswith(label)][0].click().run()
-    click("Use sample")
-    for label in ("Diagnose my listing", "Review my photos", "Simulate 3 guests", "Write new draft",
-                  "Simulate the same 3 guests"):
-        click(label)
-        assert not at.exception, label
-    ss = at.session_state
-    assert ss.diagnosis and ss.photo_review and ss.personas and ss.rewrite and ss.personas_after
-    assert any("demo-mode result" in w.value for w in at.warning)
-    assert any(c.label.startswith("I confirm") for c in at.checkbox)                     # trust check rendered
-    assert "Download publish pack (.txt)" in [b.label for b in at.get("download_button")]  # publish pack rendered
-
-
 def test_short_listing_gets_length_warnings():
     short = Listing.from_form("Beach house", "Nice place near the water.", "Newport, RI")
     issues = short.length_issues()
@@ -433,3 +288,199 @@ def test_short_listing_gets_length_warnings():
     assert any("5 words" in i for i in issues)
     assert any("amenities" in i.lower() for i in issues)
     assert load_sample().length_issues() == []
+
+
+# ---------------------------------------------------------------- AppTest click-throughs (guided flow)
+# Start -> Checkup -> (Evidence) -> Makeover -> Publish, all in sample mode (no key).
+
+def demo_app(timeout=60):
+    at = AppTest.from_file("../app.py", default_timeout=timeout).run()
+    at.toggle[0].set_value(True).run()  # Settings > Sample mode, even if a local Gemini key exists
+    return at
+
+
+def click(at, label):
+    [b for b in at.button if b.label.startswith(label)][0].click().run()
+    return at
+
+
+def to_checkup(at):
+    click(at, "See Maria's makeover")
+    assert at.session_state.step == 1
+    return at
+
+
+def to_makeover(at):
+    click(to_checkup(at), "Write my new listing")
+    assert at.session_state.step == 3
+    return at
+
+
+def test_app_full_flow_in_demo_mode():
+    at = to_checkup(demo_app())
+    ss = at.session_state
+    assert ss.diagnosis.overall < 6 and ss.personas is not None and ss.readiness is not None
+    assert any("questions answered" in m.value for m in at.markdown)       # AI Answer Readiness
+    assert any("How guests see it in search" in m.value for m in at.markdown)
+    assert len([c for c in at.checkbox if c.value]) == 3                    # top 3 fixes ticked
+    click(at, "Write my new listing")
+    assert ss.step == 3 and ss.rewrite is not None
+    assert ss.new_diagnosis.overall > 9
+    assert any("What we softened" in m.value for m in at.markdown)
+    assert any("Estimate" in m.value for m in at.markdown)                  # booking impact card
+    click(at, "Approve and build my pack")
+    assert ss.step == 4
+    labels = [b.label for b in at.get("download_button")]
+    assert "Download my publish pack" in labels and "House manual (printable)" in labels
+    assert any("Pre-arrival message" in m.value for m in at.markdown)
+    assert not any("fast wi-fi" in c.value.lower() for c in at.code)       # only the clean rewrite is published
+    assert not at.exception
+
+
+def test_landing_has_one_primary_action_and_value_prop():
+    at = demo_app()
+    assert at.session_state.step == 0
+    assert any("three fixes that win bookings" in m.value for m in at.markdown)
+    assert [b.label for b in at.button if b.proto.type == "primary"] == ["See Maria's makeover →"]
+    click(at, "Use my own listing")
+    assert any(b.label == "Check this listing" for b in at.button)          # paste form opened
+    assert not at.exception
+
+
+def test_steps_cannot_be_skipped():
+    at = demo_app()
+    at.session_state["listing"] = load_sample()
+    at.session_state["step"] = 4  # jump straight to Publish with no draft
+    at.run()
+    assert not at.get("download_button")
+    assert any("builds from your new listing" in m.value for m in at.markdown)
+    at.session_state["step"] = 3
+    at.run()
+    assert at.session_state.rewrite is None and any(b.label == "Write my new listing →" for b in at.button)
+    assert not at.exception
+
+
+def test_tone_switch_writes_and_caches_a_draft():
+    at = to_makeover(demo_app())
+    first = at.session_state.rewrite.title
+    tone = [g for g in at.get("button_group") if g.options == TONES][0]
+    tone.set_value(TONES[2]).run()
+    ss = at.session_state
+    assert ss.tone == TONES[2] and ss.rewrite.title != first and set(ss.drafts) == {TONES[0], TONES[2]}
+    assert "fast wi-fi" not in ss.rewrite.description.lower()               # softened before it is shown
+    assert not at.exception
+
+
+def test_pasted_html_is_shown_as_text():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.session_state["listing"] = Listing.from_form("<b>Bold</b> stay", "A description.", "Newport, RI")
+    at.session_state["step"] = 1
+    at.run()
+    shown = " ".join(m.value for m in at.markdown)
+    assert "&lt;b&gt;Bold&lt;/b&gt;" in shown and "<b>Bold</b>" not in shown
+
+
+def test_teach_flow_in_app():
+    at = to_makeover(demo_app())
+    click(at, "Approve and build my pack")
+    click(at, "Is there a hot tub?")
+    box = [t for t in at.text_input if t.label.startswith("Your answer")][0]
+    box.set_value("No hot tub, sorry")
+    [b for b in at.button if b.label == "Save answer"][0].click()
+    at.run()
+    assert "No hot tub, sorry." in at.session_state.listing.house_facts
+    assert 0 in at.session_state.taught and not at.exception
+
+
+def test_photo_coach_in_app():
+    at = to_checkup(demo_app())
+    click(at, "Add photos, reviews or competitors first")
+    assert at.session_state.step == 2
+    click(at, "Review my photos")
+    assert at.session_state.photo_review is not None and not at.exception
+    assert any(b.label.startswith("Download shot list") for b in at.get("download_button"))
+
+
+def test_market_check_in_app():
+    at = to_checkup(demo_app())
+    click(at, "Add photos, reviews or competitors first")
+    click(at, "Use sample competitors")
+    click(at, "Compare with the market")
+    assert at.session_state.market is not None and not at.exception
+    assert any("You rank 3 of 3" in m.value for m in at.markdown)
+    click(at, "Continue to makeover")
+    assert at.session_state.step == 3 and at.session_state.rewrite is not None and not at.exception
+
+
+def test_reviews_in_app():
+    at = to_checkup(demo_app())
+    click(at, "Add photos, reviews or competitors first")
+    click(at, "Use Maria's reviews")
+    click(at, "Find themes")
+    assert at.session_state.insights is not None and not at.exception
+    click(at, "← Back to checkup")
+    assert any("Guest review" in m.value for m in at.markdown)  # review evidence reaches the Fix-first list
+
+
+def test_evidence_after_draft_marks_it_stale():
+    at = to_makeover(demo_app())
+    click(at, "← Back to checkup")
+    click(at, "Add photos, reviews or competitors first")
+    click(at, "Use Maria's reviews")
+    click(at, "Find themes")
+    at.session_state["step"] = 3
+    at.session_state["nav_nonce"] += 1  # what go() does, so the step pills follow
+    at.run()
+    assert any("changed since this draft" in m.value for m in at.markdown)
+    click(at, "Update my draft")
+    assert not any("changed since this draft" in m.value for m in at.markdown) and not at.exception
+
+
+def test_trust_check_in_app():
+    at = to_makeover(demo_app())
+    before = at.session_state.new_diagnosis.overall
+    confirm = [b for b in at.button if b.label.startswith("Yes, ")]
+    assert confirm, "a distance claim should ask for the host's OK"
+    confirm[0].click().run()
+    ss = at.session_state
+    assert "distance:5 min" in ss.confirmed_claims
+    assert ss.new_diagnosis.overall >= before                               # confirming can only help
+    assert any("Confirmed by you" in m.value for m in at.markdown)
+    assert not at.exception
+
+
+def test_personas_in_app():
+    from core.personas import tally
+    at = to_makeover(demo_app())
+    ss = at.session_state
+    assert ss.personas is not None and ss.personas_after is not None
+    assert tally(ss.personas_after)["Book"] > tally(ss.personas)["Book"]
+    assert any("✓ Book" in m.value for m in at.markdown)                    # verdicts as words, not just color
+    assert not at.exception
+
+
+def test_app_falls_back_when_quota_is_used_up(monkeypatch):
+    import core.ai
+    monkeypatch.setattr(core.ai, "get_service", lambda key, force_demo=False: QuotaExhausted())
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    click(at, "See Maria's makeover")
+    ss = at.session_state
+    assert ss.diagnosis is not None and ss.fell_back and not at.exception
+    assert any("fell back to sample" in m.value for m in at.markdown)       # header badge
+    assert any("quota" in m.value.lower() for m in at.markdown)             # the real reason is shown
+
+
+def test_all_new_features_work_when_quota_is_used_up(monkeypatch):
+    import core.ai
+    monkeypatch.setattr(core.ai, "get_service", lambda key, force_demo=False: QuotaExhausted())
+    at = AppTest.from_file("../app.py", default_timeout=60).run()
+    for label in ("See Maria's makeover", "Add photos, reviews or competitors first", "Review my photos",
+                  "Continue to makeover"):
+        click(at, label)
+        assert not at.exception, label
+    ss = at.session_state
+    assert ss.diagnosis and ss.photo_review and ss.personas and ss.rewrite and ss.personas_after
+    assert any("fell back to sample" in m.value for m in at.markdown)       # badge survives every step
+    click(at, "Approve and build my pack")
+    assert "Download my publish pack" in [b.label for b in at.get("download_button")]
+    assert not at.exception

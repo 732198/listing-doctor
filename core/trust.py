@@ -9,7 +9,7 @@ Rules only (no AI call). A claim is:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .models import GuestReply, Listing, Rewrite
 
@@ -150,6 +150,120 @@ def apply_safer(rewrite: Rewrite, checks: list[ClaimCheck]) -> Rewrite:
 
 
 TITLE_SAFE = {"distance": "Short Walk", "beachfront": "Near the Beach"}
+
+# Guest-facing wording trusted_rewrite swaps in (the `safer` hints above are notes for the host, so
+# they never go into published text). "" removes the words; None drops the sentence (or the title
+# segment) because no honest shorter wording exists.
+INLINE_SAFE: dict[str, str | None] = {
+    "distance": "short walk",
+    "quiet": "", "luxury": "",
+    "beachfront": "near the beach",
+    "kid-safe": None, "accessible": None,
+    "free parking": None, "self check-in": None,
+    "early check-in or late checkout": None,
+}
+FAST_WIFI_SAFE = {"fast wi-fi": "Wi-Fi", "fast wifi": "Wi-Fi", "high-speed": "", "high speed internet": "internet"}
+MAX_PASSES = 4
+
+
+def _inline(c: ClaimCheck) -> str | None:
+    if c.kind == "fast Wi-Fi":
+        return FAST_WIFI_SAFE.get(c.claim.lower(), "Wi-Fi")
+    return INLINE_SAFE.get(c.kind)
+
+
+def _drop_sentences(text: str, phrase: str, max_words: int | None = None) -> str:
+    """Drop sentences containing phrase (only those of at most max_words words, if given)."""
+    low = phrase.lower()
+    paras = []
+    for para in text.split("\n\n"):
+        kept = [x for x in re.split(r"(?<=[.!?])\s+", para.strip())
+                if x and not (low in x.lower() and (max_words is None or len(x.split()) <= max_words))]
+        if kept:
+            paras.append(" ".join(kept))
+    return "\n\n".join(paras)
+
+
+def _drop_title_part(title: str, phrase: str) -> str:
+    low = phrase.lower()
+    parts = re.split(r"\s+[·|–—-]\s+", title)
+    kept = [x for x in parts if low not in x.lower()]
+    if len(parts) > 1 and kept:
+        return " · ".join(kept)
+    return re.sub(re.escape(phrase), "", title, flags=re.I)
+
+
+def _tidy(text: str) -> str:
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"[ \t]+([.,!?;:])", r"\1", text)
+    text = re.sub(r"([,;:])(?=[.!?])", "", text)
+    text = re.sub(r"\b([Aa])n (?=[bcdfgjklmnpqrstvwxyz])", r"\1 ", text)  # "an short walk" -> "a short walk"
+    # "A is a short walk and B is a short walk" -> "A and B are both a short walk"
+    text = re.sub(r"([^,.;:!?\n]+?) is (an? [a-z ]+?) and ([^,.;:!?\n]+?) is \2(?=[.,;!?\n]|$)",
+                  r"\1 and \3 are both \2", text)
+    text = re.sub(r"(?m)^[ \t,;:]+", "", text)
+    text = re.sub(r"(^|[.!?][ \t]+|\n)([a-z])", lambda m: m.group(1) + m.group(2).upper(), text)
+    return text.strip()
+
+
+def _tidy_title(title: str) -> str:
+    title = re.sub(r"\s{2,}", " ", title)
+    title = re.sub(r"(\s*·\s*){2,}", " · ", title).strip(" ·|-–—,")
+    return title[:1].upper() + title[1:]
+
+
+def _soften(rewrite: Rewrite, flagged: list[ClaimCheck]) -> Rewrite:
+    title, desc = rewrite.title, rewrite.description
+    for c in flagged:
+        if c.kind != "amenity" and _inline(c) is None:
+            title, desc = _drop_title_part(title, c.claim), _drop_sentences(desc, c.claim)
+        elif c.kind != "amenity" and _inline(c) == "":
+            desc = _drop_sentences(desc, c.claim, max_words=3)  # "Quiet street." would leave "Street."
+    swaps = [c if c.kind == "amenity" else replace(c, safer=_inline(c))
+             for c in flagged if c.kind == "amenity" or _inline(c) is not None]
+    out = apply_safer(Rewrite(title=title, description=desc, amenities=rewrite.amenities,
+                              changes=rewrite.changes), swaps)
+    return Rewrite(title=_tidy_title(out.title), description=_tidy(out.description),
+                   amenities=out.amenities, changes=list(rewrite.changes))
+
+
+def trusted_rewrite(rewrite: Rewrite, original: Listing, confirmed=frozenset(), extras=(),
+                    complaints=()) -> tuple[Rewrite, list[ClaimCheck]]:
+    """Trust-first makeover: the draft with every claim that isn't Supported (or host-confirmed)
+    swapped for safer, guest-facing wording, plus the checks of the ORIGINAL draft so the UI can
+    show what was softened. Unsupported amenities are dropped.
+
+    The returned draft passes check_rewrite with no flagged claim, so it is safe to score, show and
+    publish. Confirming a claim (e.g. "distance:5 min") keeps its original wording, so confirming a
+    fact can only add words back, never remove them.
+    """
+    checks = check_rewrite(rewrite, original, confirmed, extras, complaints)
+    report = list(checks)
+    seen = {(c.kind, c.claim.lower()) for c in checks}
+    draft_text = f"{rewrite.title}\n{rewrite.description}".lower()
+    current = rewrite
+    for _ in range(MAX_PASSES):
+        flagged = [c for c in checks if c.status != SUPPORTED]
+        if not flagged:
+            break
+        current = _soften(current, flagged)
+        checks = check_rewrite(current, original, confirmed, extras, complaints)
+        for c in checks:  # a second wording of a claim only shows up once the first is gone
+            if c.status != SUPPORTED and (c.kind, c.claim.lower()) not in seen and c.claim.lower() in draft_text:
+                seen.add((c.kind, c.claim.lower()))
+                report.append(c)
+    else:
+        # Last resort: drop whatever is still flagged outright.
+        for c in [c for c in checks if c.status != SUPPORTED]:
+            current = Rewrite(title=_tidy_title(_drop_title_part(current.title, c.claim)),
+                              description=_tidy(_drop_sentences(current.description, c.claim)),
+                              amenities=[a for a in current.amenities if a != c.claim],
+                              changes=current.changes)
+    softened = [c for c in report if c.status != SUPPORTED]
+    changes = list(rewrite.changes)
+    if softened:
+        changes.append(f"Softened {len(softened)} claim(s) your facts don't back up yet")
+    return current.model_copy(update={"changes": changes}), report
 
 HOLDING = "Thanks for asking! I'll confirm that with the host and get back to you shortly."
 
