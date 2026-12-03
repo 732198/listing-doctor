@@ -190,3 +190,32 @@ PUBLIC LISTING
 
 HOUSE FACTS (private, for the clearer rewrite only)
 {facts}"""
+
+
+# ---------------------------------------------------------------- Paste your whole listing page (core/importer.py)
+
+IMPORT = """A short-term rental host copied their OWN listing page (Airbnb, Vrbo or another site) with
+select-all and copy, and pasted it below. The paste is full of junk: site navigation, buttons
+("Share", "Save", "Show more", "Reserve"), prices and fees, ratings, guest reviews, the host bio,
+other listings, map labels and footer links. Extract the host's listing into JSON.
+
+Rules:
+- title: the listing's own title, copied exactly. Do not rewrite, shorten or improve it.
+- description: the host's own description text ("About this space", "The space" and similar),
+  copied word for word, keeping paragraph breaks. Do not rewrite, summarize or improve it; fixing it
+  is a later step. Leave out section headings ("The space", "Guest access"), "Show more" and anything
+  written by guests.
+- location: the town and region the page gives (for example "Camden, Maine"). No street addresses.
+- amenities: only items from the page's amenity list ("What this place offers" or similar), one
+  short name each, as written. Skip items marked unavailable. Never add amenities from elsewhere.
+- house_facts: house rules and practical facts the page states, one per line, each a short sentence:
+  check-in and checkout times, self check-in, guest maximum, pets, smoking, parties, parking, beds and
+  bedrooms, stairs, Wi-Fi speed, quiet hours. Only facts written on the page.
+- notes: short notes for the host about anything you could not find (for example "No amenity list
+  found"). Empty if everything was found.
+- NEVER invent, infer or embellish anything. If a field isn't on the page, leave it empty and say so
+  in notes.
+- Ignore guest reviews, ratings, prices, fees, ads, other listings, the host's profile and navigation.
+
+PASTED PAGE
+{page}"""
