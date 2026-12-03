@@ -9,7 +9,7 @@ from html import escape as esc
 
 import streamlit as st
 
-from core.ai import TONES, get_service, with_fallback
+from core.ai import TONES, AIErrorKind, classify, get_service, key_fingerprint, with_fallback
 from core.models import Listing, Photo, load_sample
 from core.store import get_store
 from core.market import load_sample_competitors, parse_competitor
@@ -83,7 +83,25 @@ with st.sidebar:
     if service.is_demo:
         st.info("**Demo mode.** Rules and saved results stand in for Gemini. Add a key for live AI.")
     else:
-        st.success(f"**Live AI:** {service.name} ({service.model})")
+        # One tiny live call per session (and per key), so the status is real, not just "a key exists".
+        health_id = key_fingerprint(key)
+        if ss.get("ai_health_id") != health_id:
+            try:
+                ss.ai_health = service.ping()
+            except Exception as e:  # services without ping(), or anything unexpected
+                ss.ai_health = None
+                ss.ai_health_error = classify(e, secrets=(key,))
+            ss.ai_health_id = health_id
+        health = ss.ai_health
+        if health is not None and health.ok:
+            st.success(f"**Live AI: connected** ({health.model})")
+        else:
+            err = health.error if health is not None else ss.ai_health_error
+            st.error(f"**Live AI problem.** {err.status_line}. Results will come from demo mode.")
+            st.caption(f"Details: {err.details}")
+            if st.button("Check again", use_container_width=True):
+                ss.ai_health_id = None
+                st.rerun()
     st.divider()
     if store is None:
         st.caption("Accounts are off (no Supabase settings). Nothing is saved.")
@@ -118,17 +136,32 @@ with st.sidebar:
         st.rerun()
 
 
+def show_ai_error(err, lead="", tail=""):
+    """Plain-English message plus a collapsible technical line. Never shows the key."""
+    info = classify(err, secrets=(key,))
+    st.warning(" ".join(x for x in (lead, info.message, tail) if x))
+    try:
+        with st.expander("Details"):
+            st.code(info.details, language=None)
+    except Exception:  # expanders can't nest; fall back to a caption
+        st.caption(f"Details: {info.details}")
+    return info
+
+
 def ai(task):
     """Run an AI task; if Gemini is unavailable, fall back to demo mode with a clear message."""
     try:
         result, err = with_fallback(service, task)
     except Exception as e:
-        st.error(f"The AI call failed: {e}. Try again.")
+        info = classify(e, secrets=(key,))
+        st.error(f"The AI call failed. {info.message} Try again.")
+        st.caption(f"Details: {info.details}")
         return None
     if err is not None:
-        msg = str(err)
-        why = "the free daily Gemini quota is used up" if "429" in msg or "RESOURCE_EXHAUSTED" in msg else "Gemini didn't respond"
-        st.warning(f"Live AI unavailable ({why}). Showing a demo-mode result instead; it uses rules, not Gemini.")
+        info = show_ai_error(err, lead="Live AI unavailable:",
+                             tail="Showing a demo-mode result instead; it uses rules, not Gemini.")
+        if info.kind in (AIErrorKind.BAD_KEY, AIErrorKind.MODEL_NOT_FOUND):
+            ss.ai_health_id = None  # re-check the sidebar status on the next run
     return result
 
 
@@ -165,11 +198,16 @@ IMPACT_STYLE = {"High": "#B5452F", "Medium": "#9A6B1F", "Low": "#5A6170"}
 
 
 def run(fn, *args, **kwargs):
-    """Call the AI layer and show a friendly error instead of a stack trace."""
+    """Call a backend helper (AI or saved-work storage) and show a friendly error instead of a stack trace."""
     try:
         return fn(*args, **kwargs)
     except Exception as e:  # network, quota, bad key, schema errors
-        st.error(f"The AI call failed: {e}. Try again, or switch on demo mode in the sidebar.")
+        info = classify(e, secrets=(key,))
+        if info.kind is AIErrorKind.UNKNOWN:
+            st.error("That didn't work. Try again, or switch on demo mode in the sidebar.")
+        else:
+            st.error(f"{info.message} Try again, or switch on demo mode in the sidebar.")
+        st.caption(f"Details: {info.details}")
         return None
 
 

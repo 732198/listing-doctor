@@ -10,8 +10,13 @@ results for the bundled sample, so the class demo works with no key or Wi-Fi.
 """
 from __future__ import annotations
 
+import hashlib
 import os
+import random
 import re
+import time
+from dataclasses import dataclass
+from enum import Enum
 
 from . import prompts
 from .market import competitors_text, keyword_gaps
@@ -20,8 +25,177 @@ from .reviews import keyword_insights
 from .models import (Diagnosis, GuestReply, Listing, MarketReport, MarketRow, PhotoNote,
                      PersonaPanel, PhotoReview, ReviewInsights, Rewrite, Scores)
 
-DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+# Tried in order after GEMINI_MODEL (if set). Override with GEMINI_FALLBACK_MODELS="a,b,c".
+FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+DEFAULT_MODEL = os.getenv("GEMINI_MODEL") or FALLBACK_MODELS[0]
 TONES = ["Warm and casual", "Polished and upscale", "Short and punchy"]
+
+
+# ---------------------------------------------------------------- errors
+
+class AIErrorKind(str, Enum):
+    BAD_KEY = "bad_key"
+    MODEL_NOT_FOUND = "model_not_found"
+    QUOTA = "quota"
+    OVERLOADED = "overloaded"
+    TIMEOUT = "timeout"
+    NETWORK = "network"
+    BAD_RESPONSE = "bad_response"
+    BAD_REQUEST = "bad_request"
+    UNKNOWN = "unknown"
+
+
+# kind -> (host-facing message, short sidebar status)
+ERROR_TEXT = {
+    AIErrorKind.BAD_KEY: (
+        "Google rejected the Gemini API key (invalid, revoked or not allowed to use Gemini).",
+        "Key rejected by Google: update GEMINI_API_KEY in Streamlit secrets"),
+    AIErrorKind.MODEL_NOT_FOUND: (
+        "None of the configured Gemini models is served to this key any more.",
+        "Model not available: set GEMINI_MODEL in Streamlit secrets to a current model"),
+    AIErrorKind.QUOTA: (
+        "The Gemini quota for this key is used up (free daily limit or per-minute rate). Try again later.",
+        "Quota used up: wait, or use a key with more quota"),
+    AIErrorKind.OVERLOADED: (
+        "Gemini is overloaded or down right now. Try again in a minute.",
+        "Gemini is overloaded right now: try again shortly"),
+    AIErrorKind.TIMEOUT: (
+        "Gemini took too long to answer, so the app stopped waiting.",
+        "Gemini timed out: try again shortly"),
+    AIErrorKind.NETWORK: (
+        "The app couldn't reach Google's servers (network problem).",
+        "Can't reach Google: network problem"),
+    AIErrorKind.BAD_RESPONSE: (
+        "Gemini answered, but not in the format the app expects.",
+        "Gemini sent an unexpected answer"),
+    AIErrorKind.BAD_REQUEST: (
+        "Google refused the request as invalid.",
+        "Google refused the request (see details)"),
+    AIErrorKind.UNKNOWN: (
+        "Something unexpected went wrong calling Gemini.",
+        "Unexpected error (see details)"),
+}
+
+_KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z_\-]{20,}")
+
+
+def _scrub(text: str, secrets=()) -> str:
+    """Remove anything that looks like an API key from text shown to people."""
+    for s in secrets:
+        if s:
+            text = text.replace(s, "[redacted]")
+    return _KEY_PATTERN.sub("[redacted]", text)
+
+
+class AIError(Exception):
+    """A classified Gemini failure. Never contains the API key."""
+
+    def __init__(self, kind: AIErrorKind, detail: str = "", model: str | None = None,
+                 code: int | None = None):
+        self.kind, self.detail, self.model, self.code = kind, detail, model, code
+        self.message, self.status_line = ERROR_TEXT[kind]
+        super().__init__(f"{self.message} [{self.details}]")
+
+    @property
+    def details(self) -> str:
+        """Short technical line for an expandable details area."""
+        bits = [self.kind.value]
+        if self.code:
+            bits.append(f"HTTP {self.code}")
+        if self.model:
+            bits.append(f"model={self.model}")
+        if self.detail:
+            bits.append(self.detail[:300])
+        return " · ".join(bits)
+
+
+def _type_names(exc) -> set[str]:
+    return {c.__name__ for c in type(exc).__mro__}
+
+
+def classify(exc: BaseException, model: str | None = None, secrets=()) -> AIError:
+    """Map any exception from the AI layer to an AIError with a plain-English message."""
+    if isinstance(exc, AIError):
+        return exc
+    names = _type_names(exc)
+    text = _scrub(str(exc), secrets)
+    code = getattr(exc, "code", None)
+    code = code if isinstance(code, int) else None
+    status = str(getattr(exc, "status", "") or "").upper()
+    upper = text.upper()
+
+    def make(kind):
+        return AIError(kind, detail=f"{type(exc).__name__}: {text}"[:300], model=model, code=code)
+
+    if code is not None or "APIError" in names:
+        if ("API_KEY_INVALID" in upper or "API KEY" in upper or code in (401, 403)
+                or status in ("UNAUTHENTICATED", "PERMISSION_DENIED")):
+            return make(AIErrorKind.BAD_KEY)
+        if code == 404 or status == "NOT_FOUND":
+            return make(AIErrorKind.MODEL_NOT_FOUND)
+        if code == 429 or status == "RESOURCE_EXHAUSTED":
+            return make(AIErrorKind.QUOTA)
+        if code == 504 or status == "DEADLINE_EXCEEDED":
+            return make(AIErrorKind.TIMEOUT)
+        if (code and code >= 500) or status in ("UNAVAILABLE", "INTERNAL"):
+            return make(AIErrorKind.OVERLOADED)
+        return make(AIErrorKind.BAD_REQUEST)
+    if any("Timeout" in n for n in names) or isinstance(exc, TimeoutError):
+        return make(AIErrorKind.TIMEOUT)
+    if names & {"ConnectError", "NetworkError", "TransportError", "ProtocolError", "ConnectionError",
+                "gaierror", "RemoteProtocolError"}:
+        return make(AIErrorKind.NETWORK)
+    if names & {"ValidationError", "JSONDecodeError", "EmptyResponse"}:
+        return make(AIErrorKind.BAD_RESPONSE)
+    # Plain exceptions that carry an HTTP-style message
+    if "API_KEY_INVALID" in upper:
+        return make(AIErrorKind.BAD_KEY)
+    if "429" in upper or "RESOURCE_EXHAUSTED" in upper:
+        return make(AIErrorKind.QUOTA)
+    if "503" in upper or "UNAVAILABLE" in upper:
+        return make(AIErrorKind.OVERLOADED)
+    return make(AIErrorKind.UNKNOWN)
+
+
+class EmptyResponse(Exception):
+    """Gemini returned no text (blocked or cut off)."""
+
+
+# Kinds that mean "this model can't serve us; try the next one". Everything else stops,
+# because another model won't fix a bad key, a used-up quota or a network outage.
+NEXT_MODEL_ON = {AIErrorKind.MODEL_NOT_FOUND, AIErrorKind.OVERLOADED}
+RETRY_ON = {AIErrorKind.OVERLOADED}
+
+
+def model_candidates(preferred: str | None = None) -> list[str]:
+    """Ordered, de-duplicated models to try: GEMINI_MODEL (or `preferred`), then
+    GEMINI_FALLBACK_MODELS (comma-separated) or the built-in fallbacks."""
+    env_list = [m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "").split(",") if m.strip()]
+    order = [preferred or os.getenv("GEMINI_MODEL", "")] + (env_list or FALLBACK_MODELS)
+    out = []
+    for m in order:
+        if m and m not in out:
+            out.append(m)
+    return out
+
+
+# key fingerprint -> model that last worked (per server process; the key itself is never stored)
+_WORKING_MODEL: dict[str, str] = {}
+
+
+def key_fingerprint(api_key: str) -> str:
+    return hashlib.sha256(api_key.encode()).hexdigest()[:16]
+
+
+@dataclass
+class Health:
+    ok: bool
+    model: str | None = None
+    error: AIError | None = None
+
+    @property
+    def status_line(self) -> str:
+        return f"Live AI: connected ({self.model})" if self.ok else self.error.status_line
 
 
 # ---------------------------------------------------------------- Gemini
@@ -30,27 +204,91 @@ class GeminiService:
     name = "Gemini"
     is_demo = False
 
-    def __init__(self, api_key: str, model: str = DEFAULT_MODEL):
-        from google import genai  # imported here so demo mode needs no SDK
+    def __init__(self, api_key: str, model: str | None = None, *, models: list[str] | None = None,
+                 client=None, timeout_s: float | None = None, retries: int = 2,
+                 backoff_s: float = 0.6, deadline_s: float = 90.0, sleep=time.sleep):
+        self._secrets = (api_key,)
+        self._fp = key_fingerprint(api_key or "")
+        self.models = models or model_candidates(model)
+        self.timeout_s = timeout_s or float(os.getenv("GEMINI_TIMEOUT", "45"))
+        self.retries, self.backoff_s, self.deadline_s, self._sleep = retries, backoff_s, deadline_s, sleep
+        if client is None:
+            from google import genai  # imported here so demo mode needs no SDK
+            from google.genai import types
 
-        self.client = genai.Client(api_key=api_key)
-        self.model = model
+            client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
+                timeout=int(self.timeout_s * 1000),
+                retry_options=types.HttpRetryOptions(attempts=1),  # retries are ours, and bounded
+            ))
+        self.client = client
+
+    @property
+    def model(self) -> str:
+        """The model that last worked for this key, else the first candidate."""
+        known = _WORKING_MODEL.get(self._fp)
+        return known if known in self.models else self.models[0]
+
+    def _ordered_models(self) -> list[str]:
+        first = self.model
+        return [first] + [m for m in self.models if m != first]
+
+    def _with_models(self, call):
+        """Run call(model) across the fallback models with bounded retries. Raises AIError."""
+        start, last = time.monotonic(), None
+        for model in self._ordered_models():
+            for attempt in range(self.retries + 1):
+                if last is not None and time.monotonic() - start > self.deadline_s:
+                    raise last
+                try:
+                    out = call(model)
+                    _WORKING_MODEL[self._fp] = model
+                    return out
+                except Exception as e:
+                    last = classify(e, model=model, secrets=self._secrets)
+                if last.kind not in RETRY_ON or attempt == self.retries:
+                    break
+                self._sleep(self.backoff_s * (2 ** attempt) + random.uniform(0, 0.25))
+            if last.kind not in NEXT_MODEL_ON:
+                raise last
+        if last.kind == AIErrorKind.MODEL_NOT_FOUND:
+            last.detail = f"tried {', '.join(self.models)}; " + last.detail
+        raise last
 
     def _json(self, contents, schema):
         from google.genai import types
 
-        resp = self.client.models.generate_content(
-            model=self.model,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=schema,
-                temperature=0.4,
-            ),
-        )
-        if getattr(resp, "parsed", None) is not None:
-            return resp.parsed
-        return schema.model_validate_json(resp.text)
+        def call(model):
+            resp = self.client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=schema,
+                    temperature=0.4,
+                ),
+            )
+            if getattr(resp, "parsed", None) is not None:
+                return resp.parsed
+            if not getattr(resp, "text", None):
+                raise EmptyResponse("empty response (blocked or cut off)")
+            return schema.model_validate_json(resp.text)
+
+        return self._with_models(call)
+
+    def ping(self) -> Health:
+        """One tiny live request to check key + model end to end. Never raises."""
+        from google.genai import types
+
+        def call(model):
+            self.client.models.generate_content(
+                model=model, contents="Reply with OK.",
+                config=types.GenerateContentConfig(max_output_tokens=8, temperature=0))
+            return model
+
+        try:
+            return Health(ok=True, model=self._with_models(call))
+        except AIError as e:
+            return Health(ok=False, model=e.model, error=e)
 
     def diagnose(self, listing: Listing) -> Diagnosis:
         from google.genai import types
@@ -316,10 +554,10 @@ def get_service(api_key: str | None, force_demo: bool = False):
 
 def with_fallback(service, task):
     """Run task(service). If a live Gemini call fails (quota, network, bad key), rerun the
-    same task in demo mode so the host still gets a result. Returns (result, error_or_None)."""
+    same task in demo mode so the host still gets a result. Returns (result, AIError_or_None)."""
     try:
         return task(service), None
     except Exception as e:
         if service.is_demo:
             raise
-        return task(DemoService()), e
+        return task(DemoService()), classify(e, model=getattr(service, "model", None))

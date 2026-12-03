@@ -1,4 +1,6 @@
-streamlit>=1.40
-google-genai>=1.0
-pydantic>=2.0
-supabase>=2.0
+# Pinned to the versions tested together (pip freeze, Dec 2026). ~=X.Y.Z allows patch
+# releases only, so a redeploy can't pull a breaking minor/major release.
+streamlit~=1.68.0
+google-genai~=3.7.0
+pydantic~=2.14.4
+supabase~=2.34.1

@@ -10,13 +10,28 @@ You need Python 3.10 or newer ([python.org/downloads](https://www.python.org/dow
 
 ```bash
 python run.py setup   # once: creates .venv and installs everything (about 2 minutes)
-python run.py test    # runs the 31 tests
+python run.py test    # runs the 62 tests
 python run.py app     # opens the app at http://localhost:8501 (Ctrl+C to stop)
 ```
 
 `python run.py` on its own prints the full guide. `python run.py check` shows what's installed and what to run next.
 
-**Live AI (optional):** `python run.py key` saves your Gemini API key to `.streamlit/secrets.toml` (git ignores this file). Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key the app runs in **demo mode**: the sample listing works fully offline. Optional: set `GEMINI_MODEL` to change the model (default `gemini-3.5-flash`).
+**Live AI (optional):** `python run.py key` saves your Gemini API key to `.streamlit/secrets.toml` (git ignores this file). Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key the app runs in **demo mode**: the sample listing works fully offline. Optional: set `GEMINI_MODEL` to pick the first model to try; the app then falls back to `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-flash-latest` (override the list with `GEMINI_FALLBACK_MODELS="a,b"`). `GEMINI_TIMEOUT` sets the per-request timeout in seconds (default 45).
+
+### Live AI troubleshooting
+
+The sidebar runs one tiny Gemini call per session and shows either **Live AI: connected (model)** or the exact problem. When a call fails, the app still shows a demo-mode result, names the cause, and puts the HTTP code and model under **Details**. The key is never shown.
+
+| Sidebar / warning says | Cause | What the deployer does |
+|---|---|---|
+| Key rejected by Google | 400 `API_KEY_INVALID`, 401, 403 | Make a new key at aistudio.google.com/apikey, paste it as `GEMINI_API_KEY` in the app's Streamlit Secrets, reboot the app. |
+| Model not available | 404 on every model tried | Set `GEMINI_MODEL` in Secrets to a model listed in AI Studio (e.g. `gemini-flash-latest`). |
+| Quota used up | 429 `RESOURCE_EXHAUSTED` | Wait for the daily reset, or use a key on a paid project. Switching models won't help. |
+| Gemini is overloaded | 500/503 after 2 quick retries on each model | Nothing to fix; try again in a minute. |
+| Timed out / can't reach Google | timeout or network error | Retry; if it persists, check Streamlit Cloud status. |
+| Unexpected answer | Gemini's JSON didn't match the schema | Retry; if it repeats, pin a different `GEMINI_MODEL`. |
+
+Click **Check again** in the sidebar after changing Secrets.
 
 GitHub runs the tests on every push (`.github/workflows/tests.yml`).
 
