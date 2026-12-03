@@ -258,3 +258,18 @@ def test_missing_live_answer_becomes_cant_answer():
     fake = FakeLive(lambda qs: [])
     a = gb.ask_listing(fake, SAMPLE, ["Is there parking?"])[0]
     assert a.status == gb.CANT and a.quotes == []
+
+
+def test_negated_answer_matching_a_no_fact_is_answered_not_wrong():
+    # Live regression: "No, pets are not allowed" contains "allowed" but agrees with "No pets."
+    L = gb.apply_fix(load_sample(), "No pets.")
+    raw = gb.RawAnswer("No, pets are not allowed at this home.", gb.ANSWERED, ["No pets."])
+    graded = gb.grade(L, "Can we bring our dog?", raw)
+    assert graded.status == gb.ANSWERED, graded.risk
+
+
+def test_yes_against_a_no_fact_is_still_wrong():
+    L = gb.apply_fix(load_sample(), "No pets.")
+    L.house_facts = (L.house_facts + " No pets.").strip()
+    raw = gb.RawAnswer("Yes, dogs are welcome!", gb.ANSWERED, ["No pets."])
+    assert gb.grade(L, "Can we bring our dog?", raw).status == gb.WRONG

@@ -220,9 +220,27 @@ def _tidy_title(title: str) -> str:
     return title[:1].upper() + title[1:]
 
 
+_HYPE = r"(?:(?:stunning|beautiful|breathtaking|gorgeous|amazing|panoramic|sweeping|private|great|lovely|spectacular)\s+)?"
+
+
+def _strip_phrase(text: str, phrase: str) -> str:
+    """Remove an unsupported amenity from running text, with its hype word and a connector:
+    "with Ocean Views & Bikes" -> "with Bikes"; "retreat featuring stunning ocean views." -> "retreat."."""
+    words = phrase.strip().split()
+    if not words:
+        return text
+    core = _HYPE + r"[\s-]+".join([re.escape(w) for w in words[:-1]] + [re.escape(words[-1].rstrip("sS")) + "s?"])
+    core = rf"\b{core}\b"
+    text = re.sub(core + r"\s*(?:,|&|\band\b)\s*", "", text, flags=re.I)  # followed by "&", "and" or ","
+    return re.sub(r"\s*(?:,|&|\band\b|\bwith\b|\bfeaturing\b|\boffering\b|\bplus\b)?\s*" + core, "", text, flags=re.I)
+
+
 def _soften(rewrite: Rewrite, flagged: list[ClaimCheck]) -> Rewrite:
     title, desc = rewrite.title, rewrite.description
     for c in flagged:
+        if c.kind == "amenity":
+            # An amenity nobody backs must go from the title and description too, not just the list.
+            title, desc = _strip_phrase(title, c.claim), _strip_phrase(desc, c.claim)
         if c.kind != "amenity" and _inline(c) is None:
             title, desc = _drop_title_part(title, c.claim), _drop_sentences(desc, c.claim)
         elif c.kind != "amenity" and _inline(c) == "":

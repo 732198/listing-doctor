@@ -490,7 +490,11 @@ def _risk(listing: Listing, raw: RawAnswer, topic: str | None, complaints) -> st
     if bad:
         return f'Claims "{bad[0].claim}". {bad[0].evidence}.'
     # 3. a yes where the house facts say no (No pets, No parties...)
-    if topic in TOPICS and YES.search(raw.answer):
+    # "No, pets are not allowed" contains "allowed" but is a no: only an explicit yes, or a
+    # yes-word with no negation, counts.
+    says_yes = (bool(re.match(r"\s*(yes|sí|si|oui)\b", raw.answer, re.I))
+                or (bool(YES.search(raw.answer)) and not NEG.search(raw.answer)))
+    if topic in TOPICS and says_yes:
         for s in _sentences(facts):
             if re.match(r"\s*no\b", s, re.I) and _hits(s, TOPICS[topic].hints):
                 return f'Your house facts say: "{s}"'
