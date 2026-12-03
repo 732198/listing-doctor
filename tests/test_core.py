@@ -478,3 +478,19 @@ def test_keep_it_fresh_in_app():
     [b for b in at.button if b.label == "Write seasonal versions"][0].click().run()
     assert at.session_state.seasonal is not None
     assert at.selectbox[0].label == "Variant B" and not at.exception
+
+
+def test_publish_pack_pdf():
+    from core.pdf import latin1, text_to_pdf
+    from core.publish import house_manual
+    pdf = text_to_pdf("House manual", house_manual(load_sample()) + "\n“quotes” — \U0001F3D6")
+    assert pdf.startswith(b"%PDF-") and len(pdf) > 1000
+    assert latin1("“a” — b") == '"a" - b'
+
+
+def test_pdf_downloads_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    labels = [b.label for b in at.get("download_button")]
+    assert "Download publish pack (.pdf)" in labels and "Download house manual (.pdf)" in labels

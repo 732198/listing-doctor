@@ -16,6 +16,7 @@ from core.market import load_sample_competitors, parse_competitor
 from core.photos import missing_shots, order_strips, retakes, shot_list_text, story_order
 from core.trust import CONFIRM, SUPPORTED, apply_safer, check_claims, check_rewrite, clarity_check, guard_reply
 from core.variants import ab_result, plan_ab
+from core.pdf import text_to_pdf
 from core.personas import guest_view, tally
 from core.ai import DemoService
 from core.publish import house_manual, publish_pack, reply_bank
@@ -675,6 +676,14 @@ with tab_publish:
         d1, d2 = st.columns(2)
         d1.download_button("Download publish pack (.txt)", pack, file_name="publish-pack.txt", type="primary")
         d2.download_button("Download house manual (.txt)", manual, file_name="house-manual.txt")
+        try:
+            p1, p2 = st.columns(2)
+            p1.download_button("Download publish pack (.pdf)", text_to_pdf("Listing Doctor publish pack", pack),
+                               file_name="publish-pack.pdf", mime="application/pdf")
+            p2.download_button("Download house manual (.pdf)", text_to_pdf(f"House manual: {L.title}", manual),
+                               file_name="house-manual.pdf", mime="application/pdf")
+        except Exception as e:  # PDF is a convenience; the text downloads above always work
+            st.caption(f"PDF export isn't available right now ({e}). Use the text downloads.")
 
         st.divider()
         st.subheader("Keep it fresh")
