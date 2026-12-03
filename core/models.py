@@ -13,6 +13,10 @@ from pydantic import BaseModel, Field
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
+# Below these sizes a listing is too thin to score or rewrite well.
+MIN_TITLE_WORDS = 3
+MIN_DESCRIPTION_WORDS = 40
+
 
 @dataclass
 class Photo:
@@ -43,6 +47,20 @@ class Listing:
             amenities=[a.strip() for a in amenities_csv.split(",") if a.strip()],
             photos=list(photos or []),
         )
+
+    def length_issues(self) -> list[str]:
+        """Plain-code check for a listing too short to diagnose well (no AI call)."""
+        issues = []
+        if len(self.title.split()) < MIN_TITLE_WORDS:
+            issues.append(f"The title is under {MIN_TITLE_WORDS} words. Guests decide from the title, so say what makes the place special.")
+        if self.word_count < MIN_DESCRIPTION_WORDS:
+            issues.append(
+                f"The description is {self.word_count} words. Under {MIN_DESCRIPTION_WORDS}, the score will be low "
+                "and the rewrite has little to work with. Add the beds, the space, the location and what's nearby."
+            )
+        if not self.amenities:
+            issues.append("No amenities are listed. Add them, comma separated, so guests' filters can find you.")
+        return issues
 
     def with_fact(self, answer: str) -> "Listing":
         """Copy of the listing with one more house fact (a host answer to a flagged question)."""

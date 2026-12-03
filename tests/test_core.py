@@ -423,3 +423,13 @@ def test_all_new_features_work_when_quota_is_used_up(monkeypatch):
     assert any("demo-mode result" in w.value for w in at.warning)
     assert any(c.label.startswith("I confirm") for c in at.checkbox)                     # trust check rendered
     assert "Download publish pack (.txt)" in [b.label for b in at.get("download_button")]  # publish pack rendered
+
+
+def test_short_listing_gets_length_warnings():
+    short = Listing.from_form("Beach house", "Nice place near the water.", "Newport, RI")
+    issues = short.length_issues()
+    assert len(issues) == 3
+    assert any("title" in i for i in issues)
+    assert any("5 words" in i for i in issues)
+    assert any("amenities" in i.lower() for i in issues)
+    assert load_sample().length_issues() == []
