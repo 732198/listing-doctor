@@ -24,6 +24,7 @@ from core.personas import guest_view, tally
 from core.photos import missing_shots, retakes, shot_list_text, story_order
 from core.publish import house_manual, pre_arrival_message, publish_pack, reply_bank
 from core.readiness import answer_readiness
+from ui_guestbot import render_ask_airbnb_ai
 from core.report import build_report, score_changes, word_diff
 from core.reviews import load_sample_reviews, split_reviews
 from core.searchcard import search_card, title_issues
@@ -644,20 +645,6 @@ def render_checkup():
                     f'Amenities {D.scores.amenities:g}</div>'
                     f'<div class="ld-small">Listings that book well score 8 or more.</div></div></div></div>',
                     unsafe_allow_html=True)
-        R = ss.readiness
-        if R is not None:
-            st.markdown(f'<div class="ld-h2">What Airbnb\'s AI can tell your guests</div>'
-                        f'<div><span class="ld-pill {"good" if R.score >= R.total * 0.75 else "warn"}">'
-                        f'{R.score}/{R.total} questions answered</span></div>', unsafe_allow_html=True)
-            small("Airbnb's AI answers guest questions from your listing. Each gap below is a fix.")
-            for item in R.gaps:
-                st.markdown(f'<div class="ld-card" style="padding:10px 14px"><b>✕ {esc(item.question)}</b>'
-                            f'<div class="ld-small">{esc(item.fix)}</div></div>', unsafe_allow_html=True)
-            answered = [x for x in R.items if x.answered]
-            if answered:
-                with st.expander(f"{plural(len(answered), 'question')} your listing already answers"):
-                    for x in answered:
-                        st.markdown(f"**✓ {esc(x.question)}**  \n{esc(x.reply)}")
         render_clarity(L)
     with right:
         render_search_card(L, search_card(L))
@@ -669,6 +656,8 @@ def render_checkup():
         else:
             st.markdown('<span class="ld-pill good">✓ Title follows Airbnb\'s title rules</span>',
                         unsafe_allow_html=True)
+
+    render_ask_airbnb_ai(L, service, ai, rewrite_listing=ss.rewrite.to_listing(L) if ss.rewrite else None)
 
     if ss.personas:
         render_guests(ss.personas, "Why guests scroll past")
