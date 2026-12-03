@@ -348,3 +348,20 @@ def test_demo_rewrite_keeps_non_sample_extras():
     r = svc.rewrite(L, svc.diagnose(L), ["Outdoor shower", "Fire pit"], TONES[0])
     assert "Also included: fire pit." in r.description and "Fire pit" in r.amenities
     assert "bike" not in r.description.lower()
+
+
+def test_unsupported_amenity_is_removed_from_title_and_description_too():
+    # Live regression (Dec 2): "Ocean views" was dropped from amenities but stayed in the text.
+    from core.models import Rewrite, load_sample
+    from core.trust import check_rewrite, trusted_rewrite, SUPPORTED
+    L = load_sample()
+    R = Rewrite(title="Newport 3BR Home with Ocean Views & Bikes",
+                description="Experience Newport from our 3-bedroom retreat featuring stunning ocean views. "
+                            "Bikes are in the porch.",
+                amenities=list(L.amenities) + ["Ocean views", "Bikes"], changes=[])
+    clean, _ = trusted_rewrite(R, L, extras=["Bikes"])
+    text = (clean.title + " " + clean.description).lower()
+    assert "ocean view" not in text, clean
+    assert clean.title == "Newport 3BR Home with Bikes"
+    assert "retreat." in clean.description
+    assert all(c.status == SUPPORTED for c in check_rewrite(clean, L, extras=["Bikes"]))

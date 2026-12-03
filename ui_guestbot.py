@@ -249,6 +249,12 @@ def render_ask_airbnb_ai(listing: Listing, service, ai_runner, rewrite_listing: 
                 if got:
                     ss[K("report")] = report = got
         if report is not None:
+            # Regrade from the cached raw answers on every render (no AI call), so a host edit or a
+            # grading fix never leaves stale labels on screen.
+            v = view()
+            report = gb.BotReport([
+                gb.grade(v, a.question, raw, complaints) if (raw := cache.get(gb.cache_key(service, v, a.question)))
+                else a for a in report.answers])
             st.markdown(f'<div class="ld-scorerow"><div class="aab-big">{report.score}/{report.total}</div>'
                         f'<div><b>questions answered from your listing</b><div>{_counts_html(report)}</div></div></div>',
                         unsafe_allow_html=True)
