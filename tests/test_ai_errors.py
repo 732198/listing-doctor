@@ -136,14 +136,20 @@ def test_transient_503_recovers_on_same_model():
     assert models.calls == ["m1", "m1"]
 
 
-@pytest.mark.parametrize("make, kind", [(BAD_KEY, AIErrorKind.BAD_KEY), (QUOTA, AIErrorKind.QUOTA),
-                                        (lambda: httpx.ReadTimeout("slow"), AIErrorKind.TIMEOUT)])
+@pytest.mark.parametrize("make, kind", [(BAD_KEY, AIErrorKind.BAD_KEY), (QUOTA, AIErrorKind.QUOTA)])
 def test_stops_without_trying_other_models(make, kind):
     svc, models, sleeps = service({"m1": [make()], "m2": [OK]})
     with pytest.raises(AIError) as info:
         svc.answer(L, "q")
     assert info.value.kind is kind and info.value.model == "m1"
     assert models.calls == ["m1"] and sleeps == []
+
+
+def test_timeout_moves_to_next_model_without_retrying_the_slow_one():
+    # Live: gemini-3.6-flash went past the deadline under load; gemini-3.5-flash should get a turn.
+    svc, models, sleeps = service({"m1": [httpx.ReadTimeout("slow")], "m2": [OK]})
+    assert svc.answer(L, "q").reply == "Yes"
+    assert models.calls == ["m1", "m2"] and sleeps == []
 
 
 def test_all_models_missing_reports_model_not_found():
