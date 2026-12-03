@@ -223,25 +223,29 @@ with st.sidebar:
         if service.is_demo:
             st.markdown("**AI:** Sample mode. Results come from built-in rules, not live AI.")
         else:
-            # One tiny live call per session (and per key), so the status is real, not just "a key exists".
+            # The connection check is on demand: an automatic check on every page load blocked the
+            # first render while Gemini was slow (up to the 90 s deadline) and spent one of the free
+            # tier's 20 daily requests per visitor. Real failures still show through the fallback.
             health_id = key_fingerprint(key)
             if ss.get("ai_health_id") != health_id:
-                try:
-                    ss.ai_health = service.ping()
-                except Exception as e:  # services without ping(), or anything unexpected
-                    ss.ai_health = None
-                    ss.ai_health_error = classify(e, secrets=(key,))
+                ss.ai_health, ss.ai_health_error = None, None
+            if st.button("Check connection", width="stretch"):
+                with st.spinner("Checking Gemini..."):
+                    try:
+                        ss.ai_health = service.ping()
+                    except Exception as e:  # services without ping(), or anything unexpected
+                        ss.ai_health = None
+                        ss.ai_health_error = classify(e, secrets=(key,))
                 ss.ai_health_id = health_id
-            health = ss.ai_health
+            health = ss.get("ai_health")
+            err = health.error if health is not None and not health.ok else ss.get("ai_health_error")
             if health is not None and health.ok:
                 st.success(f"**Live AI: connected** ({health.model})")
-            else:
-                err = health.error if health is not None else ss.ai_health_error
+            elif err is not None:
                 st.error(f"**Live AI problem.** {err.status_line}. Results will come from sample mode.")
                 st.caption(f"Details: {err.details}")
-                if st.button("Check again", width="stretch"):
-                    ss.ai_health_id = None
-                    st.rerun()
+            else:
+                st.markdown("**AI:** Live AI key found. Not checked yet; uses one AI request.")
         if ss.fallback:
             st.markdown(f"**Last fallback:** {esc(ss.fallback['message'])}")
             st.caption(f"Details: {ss.fallback['details']}")
@@ -251,7 +255,9 @@ def live_problem() -> bool:
     if service.is_demo:
         return False
     h = ss.get("ai_health")
-    return not (h is not None and h.ok)
+    if h is not None:
+        return not h.ok
+    return ss.get("ai_health_error") is not None  # unchecked counts as fine until a real call fails
 
 
 def ai_mode():
@@ -280,7 +286,7 @@ def ai(task):
         ss.fallback = {"message": info.message, "details": info.details}
         st.toast(f"Live AI unavailable: {info.message} Showing sample results; your work is kept.")
         if info.kind in (AIErrorKind.BAD_KEY, AIErrorKind.MODEL_NOT_FOUND):
-            ss.ai_health_id = None  # re-check the sidebar status on the next run
+            ss.ai_health, ss.ai_health_error = None, classify(err, secrets=(key,))  # show it in Settings
     return result
 
 
