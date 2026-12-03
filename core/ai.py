@@ -165,7 +165,8 @@ class EmptyResponse(Exception):
 
 # Kinds that mean "this model can't serve us; try the next one". Everything else stops,
 # because another model won't fix a bad key, a used-up quota or a network outage.
-NEXT_MODEL_ON = {AIErrorKind.MODEL_NOT_FOUND, AIErrorKind.OVERLOADED}
+# A timeout usually means that model is slow right now (high demand), so try the next one.
+NEXT_MODEL_ON = {AIErrorKind.MODEL_NOT_FOUND, AIErrorKind.OVERLOADED, AIErrorKind.TIMEOUT}
 RETRY_ON = {AIErrorKind.OVERLOADED}
 
 
@@ -208,11 +209,11 @@ class GeminiService:
 
     def __init__(self, api_key: str, model: str | None = None, *, models: list[str] | None = None,
                  client=None, timeout_s: float | None = None, retries: int = 2,
-                 backoff_s: float = 0.6, deadline_s: float = 25.0, sleep=time.sleep):
+                 backoff_s: float = 0.6, deadline_s: float = float(os.getenv("GEMINI_DEADLINE", "60")), sleep=time.sleep):
         self._secrets = (api_key,)
         self._fp = key_fingerprint(api_key or "")
         self.models = models or model_candidates(model)
-        self.timeout_s = timeout_s or float(os.getenv("GEMINI_TIMEOUT", "20"))
+        self.timeout_s = timeout_s or float(os.getenv("GEMINI_TIMEOUT", "30"))
         self.retries, self.backoff_s, self.deadline_s, self._sleep = retries, backoff_s, deadline_s, sleep
         if client is None:
             from google import genai  # imported here so demo mode needs no SDK
