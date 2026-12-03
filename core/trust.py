@@ -38,6 +38,14 @@ KEYWORD_CLAIMS = {
     "early check-in or late checkout": (["early check-in", "late check-out", "late checkout"],
                                         ["early check-in", "late check-out", "late checkout"], False,
                                         "remove unless the host offers it"),
+    "family-friendly": (["family-friendly", "family friendly", "great for kids", "kid-friendly"],
+                        ["pack-and-play", "crib", "high chair", "kids"], True,
+                        "list what's there for kids, like a pack-and-play"),
+    "remote work": (["perfect for remote work", "work from home", "remote-work ready"], ["desk", "workspace"], False,
+                    "mention the desk and the measured Wi-Fi speed"),
+    "easy access": (["easy access", "easy to access", "easy entry"], ["step-free", "no stairs", "ground floor",
+                                                                       "elevator"], True,
+                    "describe the entry steps exactly"),
 }
 # Review complaints that contradict a claim
 CONTRADICTED_BY = {"fast Wi-Fi": ["wifi", "wi-fi"], "quiet": ["noise", "noisy", "loud"]}
@@ -161,3 +169,32 @@ def guard_reply(listing: Listing, reply: GuestReply) -> tuple[GuestReply, list[C
     if not checks:
         return reply, []
     return GuestReply(reply=HOLDING, answered_from_listing=False), checks
+
+
+# Family and accessibility clarity: things guests ask about that vague listings skip
+CLARITY = [
+    ("Stairs and entry steps", ["stairs", "steps up", "entry step", "ground floor", "elevator", "step-free"],
+     "Say how many stairs or entry steps there are. It matters for older guests and strollers."),
+    ("Workspace", ["desk", "workspace", "work table"], "Say whether there's a desk or table to work at."),
+    ("Crib or high chair", ["crib", "pack-and-play", "high chair"], "Say whether there's a crib, pack-and-play or high chair."),
+    ("Parking", ["parking", "driveway", "garage"], "Say where guests park and how many cars fit."),
+    ("Quiet hours", ["quiet hours", "quiet after", "noise"], "Say if there are quiet hours, so guests know what to expect."),
+]
+
+
+@dataclass
+class ClarityItem:
+    topic: str
+    covered: bool
+    evidence: str   # the house fact that covers it, or the prompt for the host
+    prompt: str
+
+
+def clarity_check(listing: Listing) -> list[ClarityItem]:
+    """Which family and accessibility questions the host's facts already answer. No AI call."""
+    facts = _sentences(listing.house_facts)
+    out = []
+    for topic, words, prompt in CLARITY:
+        hit = next((f for f in facts if any(w in f.lower() for w in words)), "")
+        out.append(ClarityItem(topic, bool(hit), hit or prompt, prompt))
+    return out

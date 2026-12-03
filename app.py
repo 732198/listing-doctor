@@ -14,7 +14,8 @@ from core.models import Listing, Photo, load_sample
 from core.store import get_store
 from core.market import load_sample_competitors, parse_competitor
 from core.photos import missing_shots, order_strips, retakes, shot_list_text, story_order
-from core.trust import CONFIRM, SUPPORTED, apply_safer, check_rewrite, guard_reply
+from core.trust import CONFIRM, SUPPORTED, apply_safer, check_claims, check_rewrite, clarity_check, guard_reply
+from core.variants import ab_result, plan_ab
 from core.personas import guest_view, tally
 from core.ai import DemoService
 from core.publish import house_manual, publish_pack, reply_bank
@@ -47,13 +48,13 @@ st.markdown(
 ss = st.session_state
 for key, default in {
     "listing": None, "diagnosis": None, "extras": [], "rewrite": None,
-    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None, "insights": None, "confirmed_claims": set(), "personas": None, "personas_after": None, "reply_flags": {},
+    "new_diagnosis": None, "chat": [], "error": None, "compare": None, "tone": None, "store": None, "taught": set(), "photo_review": None, "market": None, "insights": None, "confirmed_claims": set(), "personas": None, "personas_after": None, "seasonal": None, "reply_flags": {},
 }.items():
     ss.setdefault(key, default)
 
 
 def reset_results():
-    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = ss.market = ss.insights = ss.personas = ss.personas_after = None
+    ss.diagnosis = ss.rewrite = ss.new_diagnosis = ss.compare = ss.tone = ss.photo_review = ss.market = ss.insights = ss.personas = ss.personas_after = ss.seasonal = None
     ss.extras, ss.chat, ss.taught = [], [], set()
     ss.confirmed_claims, ss.reply_flags = set(), {}
 
@@ -524,6 +525,12 @@ with tab_rewrite:
                     st.checkbox(f"I confirm \"{c.claim}\" is accurate", key=f"confirm_{c.key}")
             if not checks:
                 st.markdown("No risky claims found.")
+            with st.expander("Family and accessibility clarity"):
+                st.caption("Questions families and guests with limited mobility ask. Answer them in your house facts "
+                           "(step 1) so the listing and guest replies can use them.")
+                for item in clarity_check(L):
+                    mark = "✅" if item.covered else "🟡"
+                    st.markdown(f"{mark} **{esc(item.topic)}**: {esc(item.evidence)}")
             open_claims = [c for c in checks if c.status != SUPPORTED]
             if open_claims and st.button(f"Apply safer wording to {len(open_claims)} claim(s)"):
                 ss.rewrite, ss.new_diagnosis = apply_safer(R, checks), None
@@ -668,3 +675,46 @@ with tab_publish:
         d1, d2 = st.columns(2)
         d1.download_button("Download publish pack (.txt)", pack, file_name="publish-pack.txt", type="primary")
         d2.download_button("Download house manual (.txt)", manual, file_name="house-manual.txt")
+
+        st.divider()
+        st.subheader("Keep it fresh")
+        st.caption("Seasonal versions of your title and opening line, built only from your facts, and a simple "
+                   "A/B test you track by hand in Airbnb's own stats.")
+        if st.button("Write seasonal versions"):
+            with st.spinner("Writing summer, fall and off-season versions..."):
+                ss.seasonal = ai(lambda s: s.seasonal_refresh(L))
+        if ss.seasonal:
+            cols = st.columns(len(ss.seasonal.variants))
+            for c, v in zip(cols, ss.seasonal.variants):
+                flags = [x for x in check_claims(f"{v.title}. {v.opening}", L, ss.confirmed_claims, ss.extras)
+                         if x.status != SUPPORTED]
+                c.markdown(f'<div class="ld-card"><b>{esc(v.season)}</b>'
+                           f'<div style="font-weight:600;margin-top:6px">{esc(v.title)}</div>'
+                           f'<div style="margin-top:4px">{esc(v.opening)}</div></div>', unsafe_allow_html=True)
+                for x in flags:
+                    c.caption(f"Trust check: \"{x.claim}\" is {x.status.lower()}.")
+        options = {}
+        if ss.seasonal:
+            for v in ss.seasonal.variants:
+                options[f"{v.season} version"] = (v.title, v.opening)
+        for res in ss.compare or []:
+            options[f"{res.tone} draft"] = (res.rewrite.title, res.rewrite.description.split("\n")[0])
+        cur_title = R.title if R else L.title
+        cur_open = (R.description if R else L.description).split("\n")[0]
+        st.markdown("**A/B test plan**")
+        if not options:
+            st.caption("Write seasonal versions above, or compare tones in step 6, to get a variant B.")
+        else:
+            pick = st.selectbox("Variant B", list(options))
+            plan = plan_ab(cur_title, cur_open, *options[pick], pick.lower())
+            st.text(plan.as_text())
+            st.download_button("Download A/B test plan (.txt)", plan.as_text(), file_name="ab-test-plan.txt")
+            with st.form("ab_result"):
+                st.caption("After both 14-day periods, enter your numbers from Airbnb's stats.")
+                a1, a2, b1, b2 = st.columns(4)
+                av = a1.number_input("A views", min_value=0, step=1)
+                ab = a2.number_input("A bookings", min_value=0, step=1)
+                bv = b1.number_input("B views", min_value=0, step=1)
+                bb = b2.number_input("B bookings", min_value=0, step=1)
+                if st.form_submit_button("Compare A and B"):
+                    st.info(ab_result(int(av), int(ab), int(bv), int(bb)))

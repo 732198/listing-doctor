@@ -433,3 +433,48 @@ def test_short_listing_gets_length_warnings():
     assert any("5 words" in i for i in issues)
     assert any("amenities" in i.lower() for i in issues)
     assert load_sample().length_issues() == []
+
+
+def test_seasonal_refresh_uses_only_host_facts():
+    from core.trust import UNSUPPORTED, check_claims
+    L = load_sample()
+    S = svc.seasonal_refresh(L)
+    assert [v.season for v in S.variants] == ["Summer", "Fall", "Off-season"]
+    for v in S.variants:
+        assert len(v.title) <= 50
+        assert not [c for c in check_claims(f"{v.title}. {v.opening}", L) if c.status == UNSUPPORTED]
+    bare = svc.seasonal_refresh(Listing("Studio", "A studio.", ["Wifi"], "Boston, MA", "No smoking."))
+    assert all("beach" not in (v.title + v.opening).lower() for v in bare.variants)  # nothing invented
+
+
+def test_ab_plan_and_result():
+    from core.variants import ab_result, plan_ab
+    plan = plan_ab("Title A", "Opening A", "Title B", "Opening B", "summer version")
+    text = plan.as_text()
+    assert "Title A" in text and "Title B" in text and "14" in text and "summer version" in text
+    assert ab_result(50, 2, 60, 5).startswith("Too early")
+    assert ab_result(400, 4, 400, 12).startswith("B did better")
+    assert ab_result(400, 8, 400, 8).startswith("No clear winner")
+
+
+def test_family_and_accessibility_clarity():
+    from core.models import Rewrite
+    from core.trust import UNSUPPORTED, check_rewrite, clarity_check
+    L = load_sample()
+    covered = {c.topic: c.covered for c in clarity_check(L)}
+    assert covered == {"Stairs and entry steps": False, "Workspace": False, "Crib or high chair": True,
+                       "Parking": True, "Quiet hours": False}
+    r = Rewrite(title="Family-friendly Newport home", description="Easy access and perfect for remote work.",
+                amenities=L.amenities, changes=[])
+    by = {c.kind: c.status for c in check_rewrite(r, L)}
+    assert by["easy access"] == UNSUPPORTED and by["remote work"] == UNSUPPORTED
+    assert by["family-friendly"] != "Supported"  # pack-and-play is in the facts, but it's a claim to confirm
+
+
+def test_keep_it_fresh_in_app():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.toggle[0].set_value(True).run()
+    [b for b in at.button if b.label.startswith("Use sample")][0].click().run()
+    [b for b in at.button if b.label == "Write seasonal versions"][0].click().run()
+    assert at.session_state.seasonal is not None
+    assert at.selectbox[0].label == "Variant B" and not at.exception

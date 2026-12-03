@@ -17,6 +17,7 @@ from . import prompts
 from .market import competitors_text, keyword_gaps
 from .personas import demo_personas
 from .reviews import keyword_insights
+from .variants import SeasonalSet, demo_seasonal
 from .models import (Diagnosis, GuestReply, Listing, MarketReport, MarketRow, PhotoNote,
                      PersonaPanel, PhotoReview, ReviewInsights, Rewrite, Scores)
 
@@ -104,6 +105,10 @@ class GeminiService:
         if view.cover:
             parts.append(types.Part.from_bytes(data=view.cover.data, mime_type=view.cover.mime_type))
         return self._json(parts, PersonaPanel)
+
+    def seasonal_refresh(self, listing: Listing) -> SeasonalSet:
+        prompt = prompts.SEASONAL.format(listing=listing.as_text(), facts=listing.house_facts or "none")
+        return self._json(prompt, SeasonalSet)
 
     def answer(self, listing: Listing, question: str) -> GuestReply:
         prompt = prompts.GUEST.format(
@@ -288,6 +293,10 @@ class DemoService:
     # -- personas: rules over exactly what a guest sees
     def simulate_personas(self, view) -> PersonaPanel:
         return demo_personas(view)
+
+    # -- seasonal: templates from the host's facts
+    def seasonal_refresh(self, listing: Listing) -> SeasonalSet:
+        return demo_seasonal(listing)
 
     # -- answer: keyword retrieval over house facts
     def answer(self, listing: Listing, question: str) -> GuestReply:
