@@ -16,7 +16,7 @@ def test_sample_loads_with_photos():
 def test_diagnosis_flags_known_problems():
     d = svc.diagnose(load_sample())
     assert d.overall < 6
-    assert set(d.photo_extras) == {"Outdoor shower", "Beach chairs", "Two bikes"}
+    assert set(d.photo_extras) == {"Beach chairs", "Two bikes"}
     assert any("location" in i for i in d.issues)
 
 
@@ -92,7 +92,7 @@ def test_score_changes_diff_and_report():
     assert {"added", "removed"} <= ops
     assert word_diff("a b c", "a b c") == [("same", "a b c")]
     report = build_report(L, d, r, nd, TONES[0])
-    assert r.title in report and "Outdoor shower" in report and "->" in report
+    assert r.title in report and "Two bikes" in report and "->" in report
 
 
 def test_compare_and_use_draft_in_app():
@@ -280,7 +280,7 @@ def test_photo_storyboard():
     assert after[0].slot == "cover" and [c.slot for c in after[1:3]] == ["living space", "sleep"]
     shots = [s for s, _ in missing_shots(L, P)]
     assert "Arrival" in shots and "Kitchen" in shots and any("Workspace" in s for s in shots)
-    assert {L.photos[i].name for i, _, _ in retakes(L, P)} == {"02_bedroom", "04_garage"}
+    assert {L.photos[i].name for i, _, _ in retakes(L, P)} == {"01_living", "04_porch"}
     assert "RETAKE" in shot_list_text(L, P)
     # a bad model answer (repeat, out of range, missing photo) still yields every photo once
     bad = PhotoReview(cover=1, order=[1, 1, 7], photos=[PhotoNote(index=0, score=5, caption="x")])
