@@ -18,6 +18,7 @@ from core.ai import SAMPLE_PHOTO_NOTES, TONES, AIErrorKind, DemoService, classif
     with_fallback
 from core.fixfirst import build_cards, with_fixes
 from core.impact import booking_impact
+from core.importer import extract_listing
 from core.market import load_sample_competitors, parse_competitor
 from core.models import Listing, Photo, load_sample
 from core.personas import guest_view, tally
@@ -139,6 +140,8 @@ def start_over():
     ss.listing = None
     reset_results()
     ss.step, ss.show_form = 0, False
+    for k in [k for k in ss if str(k).startswith(("own_", "import_"))]:
+        del ss[k]
 
 
 def secret(name: str) -> str:
@@ -511,6 +514,45 @@ def footer(back_to=None, back_label="← Back"):
 
 
 # ---------------------------------------------------------------- 0. landing
+OWN_FIELDS = ("own_title", "own_location", "own_desc", "own_amen", "own_facts")
+
+
+def render_page_import():
+    """'Paste your whole listing page': extract a draft that pre-fills the form below (runs on click only)."""
+    with st.container(border=True):
+        st.markdown("**Fastest: paste your whole listing page**")
+        small("Open your listing on Airbnb, Vrbo or your own site. Press Cmd+A, then Cmd+C (Ctrl on Windows), "
+              "and paste it here. We pick out your title, description, amenities and house rules, and skip "
+              "reviews, prices and menus. Nothing is fetched from the web.")
+        raw = st.text_area("Your whole listing page", key="import_raw", height=180,
+                           placeholder="Paste everything you copied from your listing page...",
+                           label_visibility="collapsed")
+        if st.button("Extract my listing", type="primary", key="import_go"):
+            if not raw.strip():
+                callout("warn", "Paste your listing page first.")
+            else:
+                with st.spinner("Reading your listing page..."):
+                    got = ai(lambda s: extract_listing(s, raw))
+                if got is not None:
+                    ss.import_result = got
+                    values = (got.title, got.location, got.description, got.amenities_csv(), got.house_facts)
+                    for k, v in zip(OWN_FIELDS, values):
+                        if v:  # never wipe what the host already typed with an empty value
+                            ss[k] = v
+        got = ss.get("import_result")
+        if got is not None:
+            if got.is_empty:
+                callout("warn", "We couldn't find a listing in that paste.",
+                        "Copy the whole page from your listing (not the search results) and try again, "
+                        "or fill in the form below.")
+            else:
+                callout("good" if not got.notes else "warn", got.summary(),
+                        "Check the form below, fix anything that's off, then press Check this listing.")
+                for note in got.notes:
+                    small(f"• {note}")
+        small("Photos don't come across in a paste. Upload them in the form below.")
+
+
 def render_landing():
     hero = ASSETS / "hero-before-after.png"
     left, right = (st.columns([6, 5], gap="large", vertical_alignment="center") if hero.exists()
@@ -548,14 +590,18 @@ def render_landing():
 
     if ss.show_form:
         st.markdown('<div class="ld-h2">Check my own listing</div>', unsafe_allow_html=True)
-        small("Paste it from your Airbnb listing editor. Nothing is published for you.")
+        render_page_import()
+        st.markdown('<div class="ld-h2">Your listing</div>', unsafe_allow_html=True)
+        small("Check and edit before you continue. Or fill it in yourself from your Airbnb listing editor. "
+              "Nothing is published for you.")
         with st.form("paste"):
-            title = st.text_input("Title")
-            location = st.text_input("Location", placeholder="Newport, Rhode Island")
-            desc = st.text_area("Description", height=160)
-            amen = st.text_input("Amenities (comma separated)", placeholder="Wifi, Kitchen, Free parking")
+            title = st.text_input("Title", key="own_title")
+            location = st.text_input("Location", placeholder="Newport, Rhode Island", key="own_location")
+            desc = st.text_area("Description", height=160, key="own_desc")
+            amen = st.text_input("Amenities (comma separated)", placeholder="Wifi, Kitchen, Free parking",
+                                 key="own_amen")
             facts = st.text_area("House facts (used to check claims and answer guests)", height=100,
-                                 placeholder="Parking, check-in steps, beds, pets, distances...")
+                                 placeholder="Parking, check-in steps, beds, pets, distances...", key="own_facts")
             files = st.file_uploader("Photos (4–10 photos, your best one first)", type=["jpg", "jpeg", "png"],
                                      accept_multiple_files=True)
             submitted = st.form_submit_button("Check this listing", type="primary")
