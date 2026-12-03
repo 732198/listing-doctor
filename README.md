@@ -16,7 +16,7 @@ python run.py app     # opens the app at http://localhost:8501 (Ctrl+C to stop)
 
 `python run.py` on its own prints the full guide. `python run.py check` shows what's installed and what to run next.
 
-**Live AI (optional):** `python run.py key` saves your Gemini API key to `.streamlit/secrets.toml` (git ignores this file). Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key the app runs in **demo mode**: the sample listing works fully offline. Optional: set `GEMINI_MODEL` to pick the first model to try; the app then falls back to `gemini-3.6-flash` then `gemini-3.5-flash` (override the list with `GEMINI_FALLBACK_MODELS="a,b"`). `GEMINI_TIMEOUT` sets the per-request timeout in seconds (default 45).
+**Live AI (optional):** `python run.py key` saves your Gemini API key to `.streamlit/secrets.toml` (git ignores this file). Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key the app runs in **demo mode**: the sample listing works fully offline. Optional: set `GEMINI_MODEL` to pick the first model to try; the app then falls back to `gemini-3.6-flash` then `gemini-3.5-flash` (override the list with `GEMINI_FALLBACK_MODELS="a,b"`). `GEMINI_TIMEOUT` sets the per-request timeout in seconds (default 20). After about 25 seconds of failed attempts the app falls back to sample mode, so a slow Gemini never stalls a demo.
 
 ### Live AI troubleshooting
 

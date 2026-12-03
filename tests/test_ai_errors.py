@@ -181,9 +181,30 @@ def test_app_names_the_real_problem_when_key_is_rejected(monkeypatch):
     monkeypatch.setattr(ai, "get_service",
                         lambda key, force_demo=False: service({"m1": [BAD_KEY()], "m2": [OK]})[0])
     at = AppTest.from_file("../app.py", default_timeout=30).run()
+    assert not at.sidebar.error  # no automatic check on page load (it cost a request per visitor)
+    [b for b in at.button if b.label == "Check connection"][0].click().run()
     assert any("Key rejected by Google" in e.value for e in at.sidebar.error)
     [b for b in at.button if b.label.startswith("See Maria's makeover")][0].click().run()
     assert at.session_state.diagnosis is not None and not at.exception
     shown = " ".join(m.value for m in at.markdown)
     assert "rejected the Gemini API key" in shown and "sample results" in shown  # persistent header callout
     assert "didn't respond" not in shown
+
+
+def test_page_load_makes_no_ai_request(monkeypatch):
+    """Opening the app must not spend quota or wait on Gemini; only real actions call the AI."""
+    from streamlit.testing.v1 import AppTest
+    calls = []
+
+    class Counting:
+        name, model, is_demo = "Gemini", "gemini-test", False
+
+        def __getattr__(self, method):
+            def call(*a, **k):
+                calls.append(method)
+                raise RuntimeError("should not be called on page load")
+            return call
+
+    monkeypatch.setattr(ai, "get_service", lambda key, force_demo=False: Counting())
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    assert calls == [] and not at.exception

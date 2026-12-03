@@ -208,11 +208,11 @@ class GeminiService:
 
     def __init__(self, api_key: str, model: str | None = None, *, models: list[str] | None = None,
                  client=None, timeout_s: float | None = None, retries: int = 2,
-                 backoff_s: float = 0.6, deadline_s: float = 90.0, sleep=time.sleep):
+                 backoff_s: float = 0.6, deadline_s: float = 25.0, sleep=time.sleep):
         self._secrets = (api_key,)
         self._fp = key_fingerprint(api_key or "")
         self.models = models or model_candidates(model)
-        self.timeout_s = timeout_s or float(os.getenv("GEMINI_TIMEOUT", "45"))
+        self.timeout_s = timeout_s or float(os.getenv("GEMINI_TIMEOUT", "20"))
         self.retries, self.backoff_s, self.deadline_s, self._sleep = retries, backoff_s, deadline_s, sleep
         if client is None:
             from google import genai  # imported here so demo mode needs no SDK
